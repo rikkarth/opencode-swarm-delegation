@@ -100,7 +100,8 @@ export function check(agent: string, input: Record<string, unknown>, list: Allow
   }
   const [ref, variant, ...rest] = raw.split("#")
   if (rest.length > 0) reject(list, `Malformed model "${raw}".`)
-  const variants = list.models[ref]
+  // Own properties only: "constructor" or "__proto__" must not resolve through the prototype chain.
+  const variants = Object.hasOwn(list.models, ref) ? list.models[ref] : undefined
   if (!variants) return reject(list, `Model "${ref}" is not allowed.`)
   if (variant === undefined || variant === "") {
     if (must && variants.length > 0) reject(list, `Model "${ref}" needs an effort variant (#${variants.join("|#")}).`)

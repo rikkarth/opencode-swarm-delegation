@@ -45,6 +45,13 @@ describe("model-allowlist", () => {
     expect(() => check("main", { model: "p/cheap" }, list)).not.toThrow()
   })
 
+  test("prototype property names are not treated as listed models", () => {
+    for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      expect(() => check("orchestrator", { model: name }, list)).toThrow(/not allowed/)
+      expect(() => check("main", { model: `${name}#low` }, list)).toThrow(/not allowed/)
+    }
+  })
+
   test("a custom models.json works, including require_model_for", () => {
     const path = writeModels({
       models: { "x/one": { efforts: ["fast"] }, _note: {} },
