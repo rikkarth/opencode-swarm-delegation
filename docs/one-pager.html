@@ -104,6 +104,8 @@
   .tt .h{font-family:var(--mono);font-size:9.5px;color:#7A3D00;line-height:1.25}
   .tt.fix{border-color:#E7BF93;border-left-color:var(--up);background:#FFF7EC}
   .tt.fix .n{color:var(--up)}
+  .tt.man{border-color:#C9CFD3;border-left-color:#8A979F;background:#F4F6F7;border-style:dashed;border-left-style:solid}
+  .tt.man .n{color:#6B7880}
   .tt.sum{grid-column:span 2;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
   .tt.sum .l{font-family:var(--serif);font-size:18px;font-weight:700}
   .tt.sum .h{font-family:var(--sans);font-size:10.5px;color:var(--mute)}
@@ -122,7 +124,7 @@
 <header>
   <div>
     <h1>opencode-swarm-delegation</h1>
-    <div class="sub">OpenCode v2.4.5</div>
+    <div class="sub">OpenCode v2.4.5 · v0.1.x, experimental · several times the tokens of a normal session</div>
   </div>
   <div class="legend">
     <span><svg width="46" height="10"><defs><marker id="lg1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#0B7F75"/></marker><marker id="lg2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#B85C00"/></marker></defs><line x1="2" y1="5" x2="40" y2="5" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#lg1)"/></svg>down: task, context, follow-ups</span>
@@ -354,7 +356,7 @@
     </div>
     <div class="note">Example only. Your allowed models and efforts go in models.json.</div>
     <div class="rej">
-      <b>Rejected calls (all tested)</b>
+      <b>Rejected calls (unit-tested)</b>
       <ul>
         <li><code>(no model)</code><em>orchestrator must set one</em></li>
         <li><code>provider-a/small-model</code><em>no effort</em></li>
@@ -368,22 +370,22 @@
 
   <!-- 6. TESTS -->
   <section class="panel">
-    <h2>Tests <small>13 of 13 pass, 6 needed a fix first</small></h2>
+    <h2>Tests <small>cases 1, 2, 6, 7 re-run by script and pass; 9 checked by hand earlier</small></h2>
     <div class="tests">
       <div class="tt fix"><div class="n">1</div><div class="l">Happy path, 3 units</div></div>
       <div class="tt fix"><div class="n">2</div><div class="l">ACTION mid-run</div></div>
-      <div class="tt fix"><div class="n">3</div><div class="l">Two ACTIONs</div></div>
-      <div class="tt"><div class="n">4</div><div class="l">Answer to ACTION</div></div>
-      <div class="tt"><div class="n">5</div><div class="l">Worker fails</div></div>
+      <div class="tt fix man"><div class="n">3</div><div class="l">Two ACTIONs</div></div>
+      <div class="tt man"><div class="n">4</div><div class="l">Answer to ACTION</div></div>
+      <div class="tt man"><div class="n">5</div><div class="l">Worker fails</div></div>
       <div class="tt"><div class="n">6</div><div class="l">Forbidden model</div></div>
       <div class="tt"><div class="n">7</div><div class="l">Trivial question</div></div>
-      <div class="tt fix"><div class="n">8</div><div class="l">Related vs unrelated</div></div>
-      <div class="tt fix"><div class="n">9</div><div class="l">Interrupt</div></div>
-      <div class="tt"><div class="n">10</div><div class="l">Worker spawns agent</div></div>
-      <div class="tt"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
-      <div class="tt"><div class="n">12</div><div class="l">Build spawns general</div></div>
-      <div class="tt fix"><div class="n">13</div><div class="l">Reload dedupe</div></div>
-      <div class="tt sum"><div class="l">13/13 pass</div><div class="h">Amber: failed first, then fixed. Details are in the README.</div></div>
+      <div class="tt fix man"><div class="n">8</div><div class="l">Related vs unrelated</div></div>
+      <div class="tt fix man"><div class="n">9</div><div class="l">Interrupt</div></div>
+      <div class="tt man"><div class="n">10</div><div class="l">Worker spawns agent</div></div>
+      <div class="tt man"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
+      <div class="tt man"><div class="n">12</div><div class="l">Build spawns general</div></div>
+      <div class="tt fix man"><div class="n">13</div><div class="l">Reload dedupe</div></div>
+      <div class="tt sum"><div class="l">4 of 13 re-run</div><div class="h">Cases 1, 2, 6, 7 pass via the packaged scripts (7 is the trivial-question smoke check). Grey: checked by hand on an earlier setup, not yet re-run. Amber: failed first, then fixed.</div></div>
     </div>
   </section>
 
@@ -402,7 +404,7 @@
       <div class="card q">
         <div class="f">orchestrator-quiet.ts</div>
         <span class="hook">session experimental.idle</span>
-        <p>Holds the orchestrator while its workers run, so progress never wakes main. Sends each new ACTION to main at once.</p>
+        <p>Holds the orchestrator while its workers run (at most quiet_max_wait_minutes, default 30), so progress never wakes main. Sends each new ACTION to main at once.</p>
         <div class="flow"><i>main transcript</i><b>+</b><i>fixed synthetic ID</i><b>= once, even after reload or restart</b></div>
       </div>
       <div class="card c">
@@ -432,12 +434,12 @@
   <section class="panel lim">
     <h2>Limits</h2>
     <ul>
-      <li><b>Idle main: interrupt does not reach the tree</b> (session/execution.ts:109-117). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
+      <li><b>Idle main: interrupt does not reach the tree</b> (session/execution.ts:112-118). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
       <li><b>Browser tools</b> come from the attached desktop app. Subagents get them too, only while it is attached. Absent in headless <code>opencode run</code>.</li>
       <li><b>Mostly prompt-driven.</b> main's silence, one short ack (e.g. "On it.", "Checking."), model choice and ACTION first are asked for, not enforced.</li>
       <li class="soft">Restart dedupe: unit tests only. A plugin reload was tested live.</li>
       <li class="soft"><code>subagent_depth</code> is an experimental key.</li>
-      <li class="soft">Codemode <code>agent()</code> skips the allowlist (flag off).</li>
+      <li class="soft">Codemode <code>agent()</code> and <code>llm()</code> skip the allowlist; a permission cannot block them without denying <code>execute</code>.</li>
       <li class="soft">Automations deny subagents (automation.ts:296).</li>
     </ul>
   </section>
@@ -457,9 +459,9 @@
       <span>session/runner/llm.ts:200</span><span>experimental.idle hook</span>
       <span>tool/plugin/subagent.ts:142</span><span>model = override, else agent, else parent</span>
       <span>packages/plugin/src/effect/tool.ts:57</span><span>only execute.before may reject a call</span>
-      <span>permission/policy.ts:111</span><span>last matching rule wins, no model check</span>
+      <span>permission/policy.ts:93-101</span><span>last matching rule wins, no model check</span>
       <span>automation.ts:296</span><span>unattended runs: subagent * deny</span>
-      <span>session/execution.ts:109-117</span><span>idle session: interrupt returns early</span>
+      <span>session/execution.ts:112-118</span><span>idle session: interrupt returns early</span>
       <span>plugin.ts:141-165</span><span>reload: old scope closed, module state lost</span>
       <span>session/inbox.ts:178-199</span><span>same synthetic ID is admitted once</span>
           </div>
