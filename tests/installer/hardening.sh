@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# Installer hardening tests: mode and symlink handling, untrusted manifest, re-install then
+# uninstall, rollback, read-only config, dry-run, flags and model-ref validation.
+# Each case gets a fresh config dir under a scratch dir. No network; opencode is faked where needed.
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+work="$(mktemp -d)"
+trap 'chmod -R u+rwX -- "$work" 2> /dev/null || true; rm -rf -- "$work"' EXIT
+models='p/cheap#low,high=simple;p/strong#medium,high=hard'
+inst="$ROOT/install.sh"
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+fresh() { rm -rf -- "${work:?}/$1"; mkdir -p -- "$work/$1"; printf '%s' "$work/$1"; }
+mode_of() { stat -c '%a' -- "$1"; }
+# Run a command expecting a non-zero exit; keep its combined output in $out.
+expect_fail() { if out="$("$@" 2>&1)"; then fail "expected failure: $*"; fi; }
+
+# --- finding 1: re-install, user edits, uninstall keeps the edits
+c="$(fresh reinstall)"
+printf '{\n  "watcher": { "ignore": ["x"] }\n}\n' > "$c/opencode.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+# user edit after the first install
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["theme"] = "mine"; json.dump(d, open(p, "w"), indent=2)
+PY
+# re-install with a changed main model: rewrites the config
+"$inst" --config-dir "$c" --no-detect --models "$models" --main-model p/strong#high > /dev/null
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["later"] = "also mine"; json.dump(d, open(p, "w"), indent=2)
+PY
+"$inst" --config-dir "$c" --uninstall > /dev/null
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d.get("theme") == "mine" and d.get("later") == "also mine", f"user edits lost: {d}"
+assert d["watcher"] == {"ignore": ["x"]}
+assert "default_agent" not in d and "agents" not in d and "experimental" not in d, f"our keys left: {d}"
+PY
+[ ! -e "$c/swarm-delegation" ] || fail "manifest dir left behind"
+
+# --- finding 2/3: mode kept, symlink kept and its target updated
+c="$(fresh mode)"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+chmod 600 "$c/opencode.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+[ "$(mode_of "$c/opencode.json")" = 600 ] || fail "mode not kept: $(mode_of "$c/opencode.json")"
+[ -z "$(find "$c" -maxdepth 1 -name '.swarm-delegation-*')" ] || fail "temp file left behind: $(ls -A "$c")"
+c="$(fresh newfile)"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+[ "$(mode_of "$c/opencode.json")" = 600 ] || fail "new opencode.json should be 0600, got $(mode_of "$c/opencode.json")"
+
+c="$(fresh symlink)"
+mkdir -p -- "$work/symlink-real"
+printf '{\n  "a": 1\n}\n' > "$work/symlink-real/real.json"
+chmod 640 "$work/symlink-real/real.json"
+ln -s -- "$work/symlink-real/real.json" "$c/opencode.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
+[ -L "$c/opencode.json" ] || fail "symlink was replaced by a regular file"
+grep -q symlink <<< "$out" || fail "symlink write-through not announced"
+grep -q default_agent "$work/symlink-real/real.json" || fail "symlink target not updated"
+[ "$(mode_of "$work/symlink-real/real.json")" = 640 ] || fail "target mode changed"
+"$inst" --config-dir "$c" --uninstall > /dev/null
+[ -L "$c/opencode.json" ] || fail "symlink replaced on uninstall"
+! grep -q default_agent "$work/symlink-real/real.json" || fail "uninstall did not clean the target"
+
+# --- finding 4: crafted manifest is ignored
+c="$(fresh manifest)"
+victim="$work/victim.txt"
+echo keep > "$victim"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+python3 - "$c/swarm-delegation/manifest.json" "$victim" "$c" <<'PY'
+import hashlib, json, sys
+p, victim, cfg = sys.argv[1:]
+m = json.load(open(p))
+digest = hashlib.sha256(b"keep\n").hexdigest()
+m["files"]["../../victim.txt"] = digest
+m["files"][victim] = digest
+m["files"]["plugins/../../victim.txt"] = digest
+m["config"]["backup"] = victim
+json.dump(m, open(p, "w"))
+PY
+out="$("$inst" --config-dir "$c" --uninstall 2>&1)"
+[ -f "$victim" ] || fail "crafted manifest deleted a file outside the config dir"
+grep -q 'warning' <<< "$out" || fail "no warning for crafted manifest entries"
+[ ! -e "$c/plugins/model-allowlist.ts" ] || fail "our own files should still be removed"
+# a backup path outside the config dir or without our prefix is ignored
+grep -q '"a": 1' "$c/opencode.json" || fail "config damaged"
+! grep -q default_agent "$c/opencode.json" || fail "default_agent left"
+
+# --- finding 5: a failure mid-install rolls everything back
+c="$(fresh rollback)"
+mkdir -p -- "$work/rollback-ro"
+printf '{\n  "a": 1\n}\n' > "$work/rollback-ro/real.json"
+ln -s -- "$work/rollback-ro/real.json" "$c/opencode.json"
+chmod 555 "$work/rollback-ro"
+expect_fail "$inst" --config-dir "$c" --no-detect --models "$models"
+chmod 755 "$work/rollback-ro"
+grep -qi 'restored\|rolled back' <<< "$out" || fail "rollback not reported: $out"
+[ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation" ] || fail "partial state left: $(ls -A "$c")"
+[ -z "$(find "$c" -maxdepth 1 -name '*.bak-swarm-delegation-*')" ] || fail "backup left behind after rollback"
+[ "$(cat "$work/rollback-ro/real.json")" = "$(printf '{\n  "a": 1\n}')" ] || fail "config changed on failure"
+
+# --- finding 6: read-only config refused unless --force
+c="$(fresh readonly)"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+chmod 444 "$c/opencode.json"
+expect_fail "$inst" --config-dir "$c" --no-detect --models "$models"
+grep -qi 'read-only\|not writable' <<< "$out" || fail "no read-only message: $out"
+[ ! -e "$c/plugins" ] || fail "read-only refusal still wrote plugins"
+"$inst" --config-dir "$c" --no-detect --models "$models" --force > /dev/null
+[ "$(mode_of "$c/opencode.json")" = 444 ] || fail "forced write changed the mode"
+grep -q default_agent "$c/opencode.json" || fail "--force did not write"
+
+# --- finding 11: backups are never overwritten
+c="$(fresh backups)"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+"$inst" --config-dir "$c" --no-detect --models "$models" --main-model p/strong#high > /dev/null
+"$inst" --config-dir "$c" --no-detect --models "$models" --main-model p/strong#medium > /dev/null
+n="$(find "$c" -maxdepth 1 -name 'opencode.json.bak-swarm-delegation-*' | wc -l)"
+[ "$n" -eq 3 ] || fail "expected 3 distinct backups, got $n"
+
+# --- finding 12: uninstall after opencode.json was deleted
+c="$(fresh deleted)"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+rm -- "$c/opencode.json"
+"$inst" --config-dir "$c" --uninstall > /dev/null
+[ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation" ] || fail "files left after uninstall with no config: $(ls -A "$c")"
+[ ! -e "$c/opencode.json" ] || fail "uninstall created opencode.json"
+
+# --- finding 14: uninstall removes our keys in place and keeps the user's formatting
+c="$(fresh format)"
+printf '{\n    "watcher": { "ignore": ["x"] },\n    "theme": "mine"\n}\n' > "$c/opencode.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+sed -i 's/"mine"/"mine-edited"/' "$c/opencode.json" # a hand edit: the pre-install backup no longer applies
+out="$("$inst" --config-dir "$c" --uninstall)"
+grep -q 'in place' <<< "$out" || fail "uninstall did not report in-place removal: $out"
+[ "$(cat "$c/opencode.json")" = "$(printf '{\n    "watcher": { "ignore": ["x"] },\n    "theme": "mine-edited"\n}')" ] \
+  || fail "uninstall changed the file formatting: $(cat "$c/opencode.json")"
+
+# --- L2: dry-run writes nothing, not even the config dir
+d="$work/never-created"
+"$inst" --config-dir "$d" --dry-run --no-detect --models "$models" > /dev/null
+[ ! -e "$d" ] || fail "dry-run created the config dir"
+"$inst" --config-dir "$d" --dry-run --uninstall > /dev/null
+[ ! -e "$d" ] || fail "uninstall dry-run created the config dir"
+
+# --- M4: --no-default-agent
+c="$(fresh nodefault)"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" --no-default-agent)"
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert "default_agent" not in d, "default_agent was set"
+assert d["experimental"]["subagent_depth"] == 2 and "main" in d["agents"]
+PY
+c="$(fresh notice)"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
+# shellcheck disable=SC2016 # the backticks are literal text in the notice
+grep -q 'makes `main` your default agent and sets experimental.subagent_depth to 2 for every project' <<< "$out" || fail "notice missing"
+"$inst" --config-dir "$c" --no-detect --models "$models" --no-default-agent > /dev/null # re-run keeps ownership
+"$inst" --config-dir "$c" --uninstall > /dev/null
+[ ! -e "$c/opencode.json" ] || [ "$(cat "$c/opencode.json")" = "{}" ] || fail "uninstall left keys: $(cat "$c/opencode.json")"
+
+# --- M4: interactive confirmation (needs a pty; skipped when `script` is missing)
+if command -v script > /dev/null 2>&1; then
+  c="$(fresh confirm)"
+  printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+  printf 'n\n' | script -qec "$inst --config-dir $c --no-detect --models '$models'" /dev/null > /dev/null 2>&1 || true
+  [ ! -e "$c/plugins" ] || fail "answering n still wrote plugins"
+  ! grep -q default_agent "$c/opencode.json" || fail "answering n still wrote the config"
+  printf 'y\n' | script -qec "$inst --config-dir $c --no-detect --models '$models'" /dev/null > /dev/null 2>&1 || true
+  grep -q default_agent "$c/opencode.json" || fail "answering y did not install"
+fi
+
+# --- M3: model refs checked against `opencode models`
+fake="$work/fakebin"
+mkdir -p -- "$fake"
+cat > "$fake/opencode" <<'SH'
+#!/bin/sh
+if [ "$1" = "models" ]; then printf 'p/cheap\np/strong\nq/other\n'; exit 0; fi
+exit 1
+SH
+chmod +x "$fake/opencode"
+c="$(fresh refs)"
+export PATH="$fake:$PATH"
+"$inst" --config-dir "$c" --models 'p/cheap#low;q/other' > /dev/null
+rm -rf -- "$c"; mkdir -p -- "$c"
+expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low;p/nope#high'
+grep -q 'p/nope' <<< "$out" || fail "unknown ref not named: $out"
+[ ! -e "$c/plugins" ] || fail "unknown ref still installed"
+"$inst" --config-dir "$c" --models 'p/cheap#low;p/nope#high' --force > /dev/null 2>&1 || fail "--force should accept unknown refs"
+rm -rf -- "$c"; mkdir -p -- "$c"
+"$inst" --config-dir "$c" --no-detect --models 'p/cheap#low;p/nope#high' > /dev/null || fail "--no-detect should skip the check"
+rm -rf -- "$c"; mkdir -p -- "$c"
+expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low' --main-model p/nope#high
+grep -q 'p/nope' <<< "$out" || fail "unknown --main-model not named"
+expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low' --orchestrator-model z/none
+"$inst" --config-dir "$c" --models 'p/cheap#low' --main-model p/strong#high --orchestrator-model q/other > /dev/null
+# placeholders from config/models.example.json are refused, with or without detection
+c="$(fresh placeholder)"
+expect_fail "$inst" --config-dir "$c" --no-detect --models-file "$ROOT/config/models.example.json"
+grep -q 'placeholder' <<< "$out" || fail "placeholder not explained: $out"
+expect_fail "$inst" --config-dir "$c" --no-detect --models 'provider-b/x#low' --force
+[ ! -e "$c/plugins" ] || fail "placeholder install wrote files"
+
+echo "installer hardening test: ok"
