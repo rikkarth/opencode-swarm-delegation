@@ -85,7 +85,7 @@ async function deliveredToParent(ctx: any, parentID: string, childID: string): P
   return new Set(
     messages
       .filter((m) => m?.type === "synthetic" && m?.metadata?.childID === childID)
-      .flatMap((m) => actionLines(String(m.text ?? "")))
+      .flatMap((m) => actionLines(unescapeXml(String(m.text ?? ""))))
       .map(normalise),
   )
 }
@@ -111,6 +111,10 @@ async function deliver(ctx: any, sessionID: string, parentID: string) {
   const unique = new Map<string, string>()
   for (const a of await currentActions(ctx, sessionID)) if (!seen.has(normalise(a))) unique.set(normalise(a), a)
   if (unique.size === 0) return
+// The ACTION text sits inside an XML-like block: keep it from closing or forging tags.
+const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+const unescapeXml = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+
   // MAIN's transcript is the durable record. If it can't be read, the deterministic id still dedupes.
   const atParent = await deliveredToParent(ctx, parentID, sessionID).catch(() => new Set<string>())
   for (const [key, action] of unique) {
@@ -124,7 +128,7 @@ async function deliver(ctx: any, sessionID: string, parentID: string) {
         id: actionID(sessionID, action),
         sessionID: parentID,
         description: "Orchestrator action",
-        text: `<background-result kind="subagent" sessionID="${sessionID}" state="${running}" description="Orchestrator action">\n${action}\n</background-result>`,
+        text: `<background-result kind="subagent" sessionID="${sessionID}" state="${running}" description="Orchestrator action">\n${escapeXml(action)}\n</background-result>`,
         metadata: { source: SOURCE, childID: sessionID },
         delivery: "steer",
       })
@@ -166,4 +170,4 @@ const OrchestratorQuietPlugin = {
 }
 
 export default OrchestratorQuietPlugin
-export { OrchestratorQuietPlugin, actionID, actionLines, currentActions, deliveredToParent, normalise, texts }
+export { OrchestratorQuietPlugin, actionID, escapeXml, unescapeXml, actionLines, currentActions, deliveredToParent, normalise, texts }
