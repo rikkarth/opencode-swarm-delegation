@@ -27,6 +27,7 @@ OWNED_AGENTS = ["main", "orchestrator"]
 MANIFEST_DIR = "swarm-delegation"
 MANIFEST_FILES = {f"plugins/{name}" for name in PLUGINS} | {f"{MANIFEST_DIR}/models.json"}
 MANIFEST_KEYS = {"default_agent", "experimental.subagent_depth"}
+PLACEHOLDER_PROVIDERS = {"provider-a", "provider-b"}  # the providers in config/models.example.json
 BACKUP_PREFIX = "opencode.json.bak-swarm-delegation-"
 SUMMARY = {"changed": 0}
 
@@ -319,14 +320,66 @@ class _Tty:
         return self._in.readline()
 
 
+_TTY = None  # set when the picker opened the controlling terminal
+
+
+def ask_yes_no(question):
+    """True/False from a person, or None when nobody is there to ask (non-interactive runs proceed)."""
+    if _TTY is not None:
+        _TTY.write(f"{question} [y/N] ")
+        _TTY.flush()
+        return _TTY.readline().strip().lower() in ("y", "yes")
+    if sys.stdin.isatty():
+        try:
+            return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+        except EOFError:
+            return False
+    return None
+
+
+def read_listing(path):
+    """Refs from `opencode models` output, or None when there is no usable list."""
+    if not path or not os.path.exists(path):
+        return None
+    refs = []
+    for line in read_text(path).splitlines():
+        line = line.strip()
+        if "/" in line and " " not in line and line not in refs:
+            refs.append(line)
+    return refs or None
+
+
+def check_model_refs(doc, main_model, orch_model, explicit, listing, force):
+    """Placeholders are always refused. Refs given as input must appear in `opencode models`
+    (when we could get that list) unless --force."""
+    everything = [r for r in doc["models"] if not r.startswith("_")]
+    everything += [m.split("#")[0] for m in (main_model, orch_model) if m]
+    bad = sorted({r for r in everything if r.split("/", 1)[0] in PLACEHOLDER_PROVIDERS})
+    if bad:
+        raise Refuse(
+            "placeholder model refs from config/models.example.json are not real models: "
+            + ", ".join(bad)
+            + "\nName models `opencode models` lists (--models, --models-file, or edit the models.json)."
+        )
+    available = read_listing(listing)
+    if available is None:
+        if explicit:
+            say("Note: could not get the model list from `opencode models`; model refs are not checked.")
+        return
+    unknown = sorted({r for r in explicit if r not in set(available)})
+    if unknown:
+        msg = "not in the output of `opencode models`: " + ", ".join(unknown)
+        if not force:
+            raise Refuse(msg + "\nFix the ref, or re-run with --force to use it anyway (or --no-detect to skip this check).")
+        warn(msg + " (continuing because of --force)")
+
+
 def prompt_choose_models(listing_path):
     """Interactive model selection. Returns a models.json dict plus (main, orchestrator) refs."""
-    if listing_path and os.path.exists(listing_path):
-        available = [l.strip() for l in read_text(listing_path).splitlines() if "/" in l.strip()]
-    else:
-        available = []
+    available = read_listing(listing_path) or []
+    global _TTY
     try:
-        tty = _Tty()
+        tty = _TTY = _Tty()
     except OSError:
         raise Refuse("No models given and no terminal to ask on. Use --models, --models-file or an existing models.json.")
 
@@ -580,6 +633,7 @@ def cmd_install(args):
     models_path = os.path.join(cfg, MANIFEST_DIR, "models.json")
     existing_models = read_text(models_path) if os.path.exists(models_path) else None
     main_model, orch_model = args.main_model, args.orchestrator_model
+    explicit = [m.split("#")[0] for m in (args.main_model, args.orchestrator_model) if m]
     if args.models_file:
         try:
             doc = validate_models(json.loads(read_text(args.models_file)), args.models_file)
@@ -597,6 +651,9 @@ def cmd_install(args):
         doc, m, o = prompt_choose_models(args.models_list)
         main_model = main_model if main_model is not None else m
         orch_model = orch_model if orch_model is not None else o
+        explicit += [r for r in doc["models"]] + [x.split("#")[0] for x in (m, o) if x]
+    if args.models_file or args.models:
+        explicit += [r for r in doc["models"] if not r.startswith("_")]
     new_models_text = dump(doc)
 
     # ---- agent models on re-run: keep what we installed unless a flag says otherwise.
@@ -610,6 +667,7 @@ def cmd_install(args):
         if val and not re.fullmatch(r"[^/#\s]+/[^#\s]+(#[^#\s]+)?", val):
             raise Refuse(f"{label} must look like provider/model or provider/model#effort, got: {val}")
 
+    check_model_refs(doc, main_model, orch_model, explicit, args.models_list, args.force)
     rendered = render_agents(fragment, doc, main_model, orch_model)
 
     # ---- plan the config merge
@@ -618,16 +676,21 @@ def cmd_install(args):
     added = {}  # what we own now: dotted key -> value
     notes = []
 
-    if "default_agent" not in new:
+    prev_keys = (prev.get("config") or {}).get("keys", {})
+    if args.no_default_agent:
+        # Leave default_agent alone; keep tracking it if an earlier run set it and it is unchanged.
+        if "default_agent" in prev_keys and new.get("default_agent") == prev_keys["default_agent"]:
+            added["default_agent"] = new["default_agent"]
+    elif "default_agent" not in new:
         new["default_agent"] = rendered["default_agent"]
         added["default_agent"] = rendered["default_agent"]
     elif new["default_agent"] != rendered["default_agent"]:
-        if (prev.get("config") or {}).get("keys", {}).get("default_agent") == new["default_agent"]:
+        if prev_keys.get("default_agent") == new["default_agent"]:
             pass
         else:
             conflicts.append(f'default_agent is "{new["default_agent"]}" (we want "main")')
     else:
-        if "default_agent" in (prev.get("config") or {}).get("keys", {}):
+        if "default_agent" in prev_keys:
             added["default_agent"] = new["default_agent"]
 
     exp = new.setdefault("experimental", {}) if isinstance(new.get("experimental", {}), dict) else None
@@ -702,6 +765,11 @@ def cmd_install(args):
     config_changed = new_text != (cfg_text or "") and new != data
     say(f"Config dir: {cfg}")
     say(f"Config file: {cfg_path}" + ("" if cfg_text is not None else " (will be created)"))
+    if config_changed or conflicts:
+        if args.no_default_agent:
+            say("\nNote: this sets experimental.subagent_depth to 2 for every project. default_agent is left alone.")
+        else:
+            say("\nNote: This makes `main` your default agent and sets experimental.subagent_depth to 2 for every project.")
     if config_changed:
         say("\n--- opencode.json diff ---")
         sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
@@ -728,12 +796,16 @@ def cmd_install(args):
         return 0
     if not changes:
         say("\nNothing to do (already installed).")
-        # still refresh the manifest ownership if missing? No: leave state as is.
         return 0
+    # A person at a terminal gets a last y/N after the diff; scripts and pipes proceed. --force
+    # means "don't ask", and a yes to the conflict question above already was the confirmation.
+    if not args.force and not conflicts and ask_yes_no("\nApply these changes?") is False:
+        say("Cancelled: nothing written.")
+        return 1
 
     # ---- apply: conflicts accepted -> overwrite our owned keys
     if conflicts:
-        if "default_agent" not in added:
+        if "default_agent" not in added and not args.no_default_agent:
             new["default_agent"] = rendered["default_agent"]
             added["default_agent"] = rendered["default_agent"]
         new.setdefault("experimental", {})["subagent_depth"] = rendered["experimental"]["subagent_depth"]
@@ -946,6 +1018,7 @@ def main():
     pi.add_argument("--models-list", help="file with `opencode models` output, for the interactive picker")
     pi.add_argument("--main-model")
     pi.add_argument("--orchestrator-model")
+    pi.add_argument("--no-default-agent", action="store_true")
     args = ap.parse_args()
     try:
         return cmd_install(args) if args.cmd == "install" else cmd_uninstall(args)

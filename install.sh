@@ -11,7 +11,13 @@ Usage: ./install.sh [options]
 
   --dry-run                  Show the diff and the file plan; write nothing.
   --uninstall                Remove what this installer added (tracked in swarm-delegation/manifest.json).
-  --force                    Overwrite an existing agent main/orchestrator or edited plugin (backups are kept).
+  --force                    Overwrite an existing agent main/orchestrator or edited plugin (backups are kept),
+                             write a read-only opencode.json, accept model refs `opencode models` does not
+                             list, and skip the final y/N question.
+  --no-default-agent         Do not set default_agent: main stays something you pick, not your default.
+                             experimental.subagent_depth is still set to 2.
+  --no-detect                Never run `opencode models` (it loads plugins and may use the network). Model
+                             refs are then not checked and there is no list to pick from.
   --config-dir DIR           Config dir. Default: $OPENCODE_CONFIG_DIR, else ${XDG_CONFIG_HOME:-~/.config}/opencode.
   --models SPEC              Worker model list: "prov/model#low,high=use text;prov2/model2#low".
                              "#..." lists efforts, "=..." (optional) tells the orchestrator when to use it.
@@ -23,12 +29,18 @@ Usage: ./install.sh [options]
   -h, --help                 This help.
 
 With no model flags and no existing models.json, the installer lists `opencode models` and asks.
+Model refs you pass (--models, --models-file, --main-model, --orchestrator-model) are checked against
+that list; unknown ones are refused without --force. Placeholder providers from
+config/models.example.json (provider-a, provider-b) are always refused.
+On a terminal it shows the diff and asks y/N before writing; without one it just proceeds.
 USAGE
 }
 
 dry_run=0
 uninstall=0
 force=0
+detect=1
+no_default_agent=0
 cfg_dir=""
 models=""
 models_file=""
@@ -49,6 +61,8 @@ while [ "$#" -gt 0 ]; do
     --dry-run) dry_run=1 ;;
     --uninstall) uninstall=1 ;;
     --force) force=1 ;;
+    --no-detect) detect=0 ;;
+    --no-default-agent) no_default_agent=1 ;;
     --config-dir) need_value "$@"; cfg_dir="$2"; shift ;;
     --models) need_value "$@"; models="$2"; shift ;;
     --models-file) need_value "$@"; models_file="$2"; shift ;;
@@ -99,11 +113,16 @@ trap 'rm -rf -- "$scratch"' EXIT
 args=(install --cfg "$cfg_dir" --src "$ROOT")
 [ -n "$models" ] && args+=(--models "$models")
 [ -n "$models_file" ] && args+=(--models-file "$models_file")
+[ "$no_default_agent" -eq 1 ] && args+=(--no-default-agent)
 [ "$have_main" -eq 1 ] && args+=(--main-model "$main_model")
 [ "$have_orch" -eq 1 ] && args+=(--orchestrator-model "$orch_model")
 
-# Interactive picker needs the model list; only fetch it when nothing else supplies models.
-if [ -z "$models" ] && [ -z "$models_file" ] && [ ! -f "$cfg_dir/swarm-delegation/models.json" ]; then
+# `opencode models` loads plugins and may hit the network, so it only runs when its list is used:
+# for the interactive picker, or to check model refs given on the command line. Never with --no-detect.
+needs_list=0
+if [ -n "$models" ] || [ -n "$models_file" ] || [ "$have_main" -eq 1 ] || [ "$have_orch" -eq 1 ]; then needs_list=1; fi
+if [ -z "$models" ] && [ -z "$models_file" ] && [ ! -f "$cfg_dir/swarm-delegation/models.json" ]; then needs_list=1; fi
+if [ "$detect" -eq 1 ] && [ "$needs_list" -eq 1 ]; then
   if command -v opencode > /dev/null 2>&1; then
     OPENCODE_CONFIG_DIR="$cfg_dir" opencode models > "$scratch/models.txt" 2> /dev/null || : > "$scratch/models.txt"
   else
@@ -119,6 +138,9 @@ python3 -I "$ROOT/lib/install.py" "${args[@]}" ${py_flags[@]+"${py_flags[@]}"} |
 if [ "$status" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
   echo
   echo "Use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode   (or restart opencode if this is your normal config dir)"
+  if [ "$no_default_agent" -eq 1 ]; then
+    echo "default_agent was not set: pick the main agent yourself in OpenCode."
+  fi
   echo "Edit the worker model list any time: $cfg_dir/swarm-delegation/models.json (no restart; the prompt menu in opencode.json is not regenerated, re-run install.sh --models-file to refresh it)."
 fi
 exit "$status"
