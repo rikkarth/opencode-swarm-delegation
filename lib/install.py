@@ -122,7 +122,7 @@ def make_backup(path):
 def note_symlink(path):
     real = os.path.realpath(path)
     if os.path.islink(path) or real != os.path.abspath(path):
-        say(f"Note: {path} is a symlink to {real}: writing through to the target; the link stays a link.")
+        say(f"Note: {path} is a symlink to {real}. The installer writes to the target. The link stays a link.")
 
 
 def unified(old, new, name):
@@ -265,28 +265,28 @@ def parse_models_spec(spec):
         ref, _, efforts = part.partition("#")
         ref = ref.strip()
         if "/" not in ref or ref.startswith("/") or ref.endswith("/") or " " in ref:
-            raise Refuse(f'Bad model "{ref}" in --models: expected provider/model.')
+            raise Refuse(f'Incorrect model "{ref}" in --models. Use the format provider/model.')
         eff = [e.strip() for e in efforts.split(",") if e.strip()]
         entry = {"efforts": eff}
         if use:
             entry["use"] = use
         models[ref] = entry
     if not models:
-        raise Refuse("--models listed no models.")
+        raise Refuse("--models contains no models.")
     return {"models": models, "require_model_for": ["orchestrator"]}
 
 
 def validate_models(doc, source):
     if not isinstance(doc, dict) or not isinstance(doc.get("models"), dict):
-        raise Refuse(f'{source}: expected {{"models": {{"provider/model": {{"efforts": [...]}}}}}}.')
+        raise Refuse(f'{source}: the file must have this shape: {{"models": {{"provider/model": {{"efforts": [...]}}}}}}.')
     real = {k: v for k, v in doc["models"].items() if not k.startswith("_")}
     if not real:
-        raise Refuse(f"{source}: no models listed.")
+        raise Refuse(f"{source}: the file lists no models.")
     for ref, entry in real.items():
         if "/" not in ref or "#" in ref:
-            raise Refuse(f'{source}: bad model ref "{ref}" (use provider/model, efforts go in "efforts").')
+            raise Refuse(f'{source}: incorrect model ref "{ref}". Use provider/model. Put the efforts in "efforts".')
         if not isinstance(entry, dict) or not isinstance(entry.get("efforts", []), list):
-            raise Refuse(f'{source}: "{ref}" needs an object with an "efforts" list.')
+            raise Refuse(f'{source}: "{ref}" must have an object with an "efforts" list.')
     return doc
 
 
@@ -357,21 +357,21 @@ def check_model_refs(doc, main_model, orch_model, explicit, listing, force):
     bad = sorted({r for r in everything if r.split("/", 1)[0] in PLACEHOLDER_PROVIDERS})
     if bad:
         raise Refuse(
-            "placeholder model refs from config/models.example.json are not real models: "
+            "these placeholder model refs from config/models.example.json are not real models: "
             + ", ".join(bad)
-            + "\nName models `opencode models` lists (--models, --models-file, or edit the models.json)."
+            + "\nUse models that `opencode models` lists. Give them with --models or --models-file, or edit the models.json."
         )
     available = read_listing(listing)
     if available is None:
         if explicit:
-            say("Note: could not get the model list from `opencode models`; model refs are not checked.")
+            say("Note: `opencode models` did not give a model list. The installer does not check the model refs.")
         return
     unknown = sorted({r for r in explicit if r not in set(available)})
     if unknown:
         msg = "not in the output of `opencode models`: " + ", ".join(unknown)
         if not force:
-            raise Refuse(msg + "\nFix the ref, or re-run with --force to use it anyway (or --no-detect to skip this check).")
-        warn(msg + " (continuing because of --force)")
+            raise Refuse(msg + "\nCorrect the ref. To use the ref anyway, run again with --force. To skip this check, run again with --no-detect.")
+        warn(msg + " (the installer continues because of --force)")
 
 
 def prompt_choose_models(listing_path):
@@ -381,23 +381,23 @@ def prompt_choose_models(listing_path):
     try:
         tty = _TTY = _Tty()
     except OSError:
-        raise Refuse("No models given and no terminal to ask on. Use --models, --models-file or an existing models.json.")
+        raise Refuse("You gave no models, and there is no terminal for questions. Use --models, --models-file or an existing models.json.")
 
     def ask(q, default=""):
         tty.write(q + (f" [{default}]" if default else "") + ": ")
         tty.flush()
         ans = tty.readline()
         if ans == "":
-            raise Refuse("Input closed.")
+            raise Refuse("The input stream closed.")
         return ans.strip() or default
 
     if available:
-        tty.write("\nModels reported by `opencode models`:\n")
+        tty.write("\nModels that `opencode models` shows:\n")
         for i, ref in enumerate(available, 1):
             tty.write(f"  {i:3}) {ref}\n")
     else:
-        tty.write("\n`opencode models` gave no list; type model refs by hand.\n")
-    tty.write("\nPick the worker models, cheapest first. Numbers or provider/model refs, comma separated.\n")
+        tty.write("\n`opencode models` gave no list. Type the model refs manually.\n")
+    tty.write("\nSelect the worker models. Put the cheapest model first. Type numbers or provider/model refs, with commas between them.\n")
     picks = []
     while not picks:
         raw = ask("Worker models")
@@ -410,14 +410,14 @@ def prompt_choose_models(listing_path):
                 tty.write(f'  ignored "{tok}"\n')
     models = {}
     for ref in picks:
-        eff = ask(f"Efforts for {ref} (comma list such as low,high; empty for none)")
-        use = ask(f"When should the orchestrator use {ref}? (one line)")
+        eff = ask(f"Efforts for {ref} (example: low,high. Leave empty for no effort)")
+        use = ask(f"Tell when the orchestrator must use {ref} (one line)")
         entry = {"efforts": [e.strip() for e in eff.split(",") if e.strip()]}
         if use:
             entry["use"] = use
         models[ref] = entry
     doc = {"models": models, "require_model_for": ["orchestrator"]}
-    tty.write("\nMain and orchestrator models: a provider/model[#effort], or empty to use your default model.\n")
+    tty.write("\nMain and orchestrator models: type a provider/model[#effort]. Leave empty to use your default model.\n")
     main = ask("Main model", "")
     orch = ask("Orchestrator model", "")
     return doc, main, orch
@@ -431,8 +431,8 @@ def load_config(cfg_dir):
     path = os.path.join(cfg_dir, "opencode.json")
     if os.path.exists(jsonc):
         raise Refuse(
-            f"{jsonc} exists. OpenCode reads JSONC (comments), and rewriting it here could corrupt it.\n"
-            f"Merge config/agents.json into it by hand (see README), or move it away and re-run."
+            f"{jsonc} exists. OpenCode reads JSONC (comments). If the installer writes this file, it can damage it.\n"
+            f"Merge config/agents.json into it manually (see README). Or move the file to a different location and run the installer again."
         )
     if not os.path.exists(path):
         return path, None, {}
@@ -447,9 +447,9 @@ def load_config(cfg_dir):
             why = "it contains comments or trailing commas (JSONC)"
         except json.JSONDecodeError:
             why = f"it is not valid JSON ({exc.msg}, line {exc.lineno})"
-        raise Refuse(f"{path}: refusing to edit, {why}.\nMerge config/agents.json into it by hand (see README).")
+        raise Refuse(f"{path}: the installer does not edit this file, because {why}.\nMerge config/agents.json into it manually (see README).")
     if not isinstance(data, dict):
-        raise Refuse(f"{path}: top level is not an object.")
+        raise Refuse(f"{path}: the top level is not an object.")
     return path, text, data
 
 
@@ -465,7 +465,7 @@ def render_agents(fragment, doc, main_model, orch_model):
         if isinstance(agent.get("system"), str):
             agent["system"] = agent["system"].replace("{{MODEL_MENU}}", menu)
             if "{{" in agent["system"]:
-                raise Refuse(f"Unfilled placeholder left in the {name} prompt.")
+                raise Refuse(f"The {name} prompt still contains a placeholder that has no value.")
     return frag
 
 
@@ -492,10 +492,10 @@ def sanitize_manifest(raw, cfg):
     """The manifest is on disk and so untrusted: keep only entries this installer could have written.
     Anything else is ignored with a warning."""
     if not isinstance(raw, dict):
-        raise Refuse("manifest.json is not a JSON object; fix or delete it first.")
+        raise Refuse("manifest.json is not a JSON object. Repair or delete it, then run again.")
     c = raw.get("config")
     if c is not None and not isinstance(c, dict):
-        warn("manifest: ignoring a malformed config section")
+        warn("manifest: the config section is not correct. The installer ignores it")
     c = c if isinstance(c, dict) else {}
     meta = {}
     for flag in ("created_file", "created_experimental", "created_agents", "backup_restorable"):
@@ -510,26 +510,26 @@ def sanitize_manifest(raw, cfg):
         if k in MANIFEST_KEYS:
             meta["keys"][k] = v
         else:
-            warn(f"manifest: ignoring unknown key entry {k!r}")
+            warn(f"manifest: the installer ignores the unknown key entry {k!r}")
     agents = c.get("agents") if isinstance(c.get("agents"), dict) else {}
     meta["agents"] = {}
     for name, digest in agents.items():
         if name in OWNED_AGENTS and isinstance(digest, str):
             meta["agents"][name] = digest
         else:
-            warn(f"manifest: ignoring unknown agent entry {name!r}")
+            warn(f"manifest: the installer ignores the unknown agent entry {name!r}")
     if c.get("backup") is not None:
         if valid_backup(c["backup"], cfg):
             meta["backup"] = c["backup"]
         else:
-            warn(f"manifest: ignoring backup path {c['backup']!r} (not an opencode.json backup inside {cfg})")
+            warn(f"manifest: the installer ignores the backup path {c['backup']!r} (it is not an opencode.json backup in {cfg})")
     files = raw.get("files") if isinstance(raw.get("files"), dict) else {}
     clean_files = {}
     for rel, digest in files.items():
         if rel in MANIFEST_FILES and isinstance(digest, str) and under(os.path.join(cfg, rel), cfg):
             clean_files[rel] = digest
         else:
-            warn(f"manifest: ignoring file entry {rel!r} (not one of the files this installer writes, or outside {cfg})")
+            warn(f"manifest: the installer ignores the file entry {rel!r} (this installer does not write that file, or the file is not in {cfg})")
     return {"config": meta, "files": clean_files}
 
 
@@ -540,7 +540,7 @@ def load_manifest(cfg_dir):
     try:
         raw = json.loads(read_text(path))
     except json.JSONDecodeError:
-        raise Refuse(f"{path} is not valid JSON; fix or delete it first.")
+        raise Refuse(f"{path} is not valid JSON. Repair or delete it, then run again.")
     return path, sanitize_manifest(raw, cfg_dir)
 
 
@@ -617,7 +617,7 @@ def check_writable(path, args):
     """Refuse to replace a read-only file unless --force."""
     target = os.path.realpath(path)
     if os.path.exists(target) and not os.access(target, os.W_OK) and not args.force:
-        raise Refuse(f"{target} is read-only. Make it writable, or re-run with --force to replace it (its mode is kept).")
+        raise Refuse(f"{target} is read-only. Make it writable, or run again with --force to replace it. The installer keeps its mode.")
 
 
 
@@ -646,7 +646,7 @@ def cmd_install(args):
             doc = validate_models(json.loads(existing_models), models_path)
         except json.JSONDecodeError as exc:
             raise Refuse(f"{models_path} is not valid JSON: {exc}")
-        say(f"Reusing {models_path}")
+        say(f"Using the existing {models_path}")
     else:
         doc, m, o = prompt_choose_models(args.models_list)
         main_model = main_model if main_model is not None else m
@@ -665,7 +665,7 @@ def cmd_install(args):
         orch_model = (current_agents.get("orchestrator") or {}).get("model", "") if "orchestrator" in owned_prev else ""
     for label, val in (("--main-model", main_model), ("--orchestrator-model", orch_model)):
         if val and not re.fullmatch(r"[^/#\s]+/[^#\s]+(#[^#\s]+)?", val):
-            raise Refuse(f"{label} must look like provider/model or provider/model#effort, got: {val}")
+            raise Refuse(f"{label} must have the format provider/model or provider/model#effort. You gave: {val}")
 
     check_model_refs(doc, main_model, orch_model, explicit, args.models_list, args.force)
     rendered = render_agents(fragment, doc, main_model, orch_model)
@@ -710,7 +710,7 @@ def cmd_install(args):
             exp["subagent_depth"] = want
             added["experimental.subagent_depth"] = want
         else:
-            conflicts.append(f"experimental.subagent_depth is {have!r} (the tree needs {want}; workers sit at depth 2)")
+            conflicts.append(f"experimental.subagent_depth is {have!r} (the tree needs {want}, because workers are at depth 2)")
         if not exp and "experimental" not in data:
             new.pop("experimental")
 
@@ -732,7 +732,7 @@ def cmd_install(args):
             agents[name] = want  # our own earlier version: upgrade in place
             added[f"agents.{name}"] = want
         else:
-            conflicts.append(f'an agent named "{name}" already exists and differs from the one we ship')
+            conflicts.append(f'an agent with the name "{name}" exists, and it is different from the agent in this package')
 
     # ---- plan file copies
     file_ops = []  # (dest, new_bytes, kind)
@@ -757,7 +757,7 @@ def cmd_install(args):
             elif kind == "models" and not (args.models or args.models_file):
                 plan_files.append((dest, cur, "same"))  # user-edited, no new input: leave it
             else:
-                conflicts.append(f"{dest} exists and differs (not installed by us, or edited since)")
+                conflicts.append(f"{dest} exists and is different (this installer did not install it, or somebody edited it after the install)")
                 plan_files.append((dest, content, "overwrite"))
 
     # ---- show the plan
@@ -767,9 +767,9 @@ def cmd_install(args):
     say(f"Config file: {cfg_path}" + ("" if cfg_text is not None else " (will be created)"))
     if config_changed or conflicts:
         if args.no_default_agent:
-            say("\nNote: this sets experimental.subagent_depth to 2 for every project. default_agent is left alone.")
+            say("\nNote: This sets experimental.subagent_depth to 2 for all projects. The installer does not change default_agent.")
         else:
-            say("\nNote: This makes `main` your default agent and sets experimental.subagent_depth to 2 for every project.")
+            say("\nNote: This makes `main` your default agent. It also sets experimental.subagent_depth to 2 for all projects.")
     if config_changed:
         say("\n--- opencode.json diff ---")
         sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
@@ -784,9 +784,9 @@ def cmd_install(args):
         for c in conflicts:
             say(f"  - {c}")
         if args.dry_run:
-            say("\n(dry run) these need --force or confirmation on a real run.")
-        elif not confirm("Overwrite these (a timestamped backup is kept)?", args):
-            raise Refuse("Stopped: existing config would be overwritten. Re-run with --force to replace it.")
+            say("\n(dry run) On a real run, these conflicts need --force or your confirmation.")
+        elif not confirm("Replace these items? (The installer keeps a backup with a timestamp.)", args):
+            raise Refuse("Stopped: the install must replace existing config. To replace it, run again with --force.")
 
     changes = config_changed or any(a != "same" for _, _, a in plan_files)
     if config_changed or conflicts:
@@ -876,9 +876,9 @@ def cmd_install(args):
             txn.write(cfg_path, new_text, 0o600)
     except (Exception, KeyboardInterrupt) as exc:
         left = txn.rollback()
-        msg = f"install failed ({type(exc).__name__}: {exc}); everything this run wrote was restored."
+        msg = f"the install failed ({type(exc).__name__}: {exc}). The installer restored all files that this run wrote."
         if left:
-            msg += "\nCould not restore: " + "; ".join(left)
+            msg += "\nThe installer could not restore: " + "; ".join(left)
         raise Failed(msg)
     say(f"Manifest: {mpath}")
     say("\nInstalled.")
@@ -891,7 +891,7 @@ def cmd_uninstall(args):
     cfg = os.path.abspath(args.cfg)
     mpath, manifest = load_manifest(cfg)
     if manifest is None:
-        say(f"No manifest at {mpath}: nothing installed by us. Nothing to do.")
+        say(f"There is no manifest at {mpath}, so this installer installed nothing. Nothing to do.")
         return 0
     cfg_path, cfg_text, data = load_config(cfg)
     meta = manifest["config"]
@@ -904,7 +904,7 @@ def cmd_uninstall(args):
             if chash(agents[name]) == digest:
                 del agents[name]
             else:
-                kept.append(f'agents.{name} was edited since install: left in place')
+                kept.append(f'agents.{name} changed after the install: left in place')
     if isinstance(new.get("agents"), dict) and not new["agents"] and meta.get("created_agents"):
         del new["agents"]
     for dotted, value in meta.get("keys", {}).items():
@@ -912,13 +912,13 @@ def cmd_uninstall(args):
             if new.get("default_agent") == value:
                 del new["default_agent"]
             elif "default_agent" in new:
-                kept.append("default_agent changed since install: left in place")
+                kept.append("default_agent changed after the install: left in place")
         elif dotted == "experimental.subagent_depth":
             exp = new.get("experimental")
             if isinstance(exp, dict) and exp.get("subagent_depth") == value:
                 del exp["subagent_depth"]
             elif isinstance(exp, dict) and "subagent_depth" in exp:
-                kept.append("experimental.subagent_depth changed since install: left in place")
+                kept.append("experimental.subagent_depth changed after the install: left in place")
             if isinstance(exp, dict) and not exp and meta.get("created_experimental"):
                 del new["experimental"]
 
@@ -940,21 +940,21 @@ def cmd_uninstall(args):
     if restore:
         new_text = read_text(backup)
         new = json.loads(new_text)
-        how = " (restoring the pre-install backup)"
+        how = " (the installer restores the backup from before the install)"
     elif new != data:
         new_text = splice_remove(cfg_text, data, new)
         if new_text is None:
             new_text = dump(new, detect_indent(cfg_text) if cfg_text else 2)
-            how = " (the file is re-written as JSON with the same indent: comments and spacing are not kept)"
+            how = " (the installer writes the file again as JSON with the same indent. It does not keep comments and spacing)"
         else:
-            how = " (keys removed in place: the rest of the file is untouched)"
+            how = " (the installer removes the keys in place. The rest of the file does not change)"
     else:
         new_text = cfg_text
     say(f"Config dir: {cfg}")
     if cfg_text is None:
         say(f"\n{cfg_path} does not exist: nothing to remove from it")
     elif remove_cfg_file:
-        say(f"\n{cfg_path}: created by the installer and now empty: will be removed")
+        say(f"\n{cfg_path}: the installer created this file, and it is now empty. The installer will remove it.")
     elif new != data:
         say("\n--- opencode.json diff ---" + how)
         sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
@@ -969,7 +969,7 @@ def cmd_uninstall(args):
         if sha(open(dest, "rb").read()) == digest:
             remove_files.append(dest)
         else:
-            kept.append(f"{rel} was edited since install: left in place")
+            kept.append(f"{rel} changed after the install: left in place")
     say("\nFiles to remove:")
     for f in remove_files:
         say(f"  {f}")

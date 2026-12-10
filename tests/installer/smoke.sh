@@ -31,14 +31,14 @@ assert "{{" not in d["agents"]["orchestrator"]["system"]
 PY
 
 out="$("$ROOT/install.sh" --no-detect --models "$models" --main-model p/strong#high)"
-grep -q "Nothing to do" <<< "$out" || fail "second run was not a no-op"
+grep -q "Nothing to do" <<< "$out" || fail "the second run changed something"
 
 # An existing, different agent named main is refused without --force.
 conflict="$work/conflict"
 mkdir -p -- "$conflict"
 echo '{"agents":{"main":{"system":"mine"}}}' > "$conflict/opencode.json"
 if "$ROOT/install.sh" --config-dir "$conflict" --no-detect --models "$models" < /dev/null > /dev/null 2>&1; then fail "conflict was overwritten"; fi
-grep -q '"mine"' "$conflict/opencode.json" || fail "conflicting config was modified"
+grep -q '"mine"' "$conflict/opencode.json" || fail "the installer changed the conflicting config"
 
 # JSONC is refused, untouched.
 jsonc="$work/jsonc"
@@ -47,6 +47,6 @@ printf '{\n // note\n "a": 1\n}\n' > "$jsonc/opencode.json"
 if "$ROOT/install.sh" --config-dir "$jsonc" --no-detect --models "$models" > /dev/null 2>&1; then fail "JSONC was edited"; fi
 
 "$ROOT/install.sh" --uninstall > /dev/null
-cmp -s -- "$OPENCODE_CONFIG_DIR/opencode.json" "$work/original.json" || fail "uninstall did not restore the original"
-[ ! -e "$OPENCODE_CONFIG_DIR/plugins" ] || fail "plugins left behind"
+cmp -s -- "$OPENCODE_CONFIG_DIR/opencode.json" "$work/original.json" || fail "uninstall did not restore the original file"
+[ ! -e "$OPENCODE_CONFIG_DIR/plugins" ] || fail "uninstall did not remove the plugins"
 echo "installer smoke test: ok"

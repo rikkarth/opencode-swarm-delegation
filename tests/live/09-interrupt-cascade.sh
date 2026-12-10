@@ -11,12 +11,12 @@ sd_init 09-interrupt-cascade
 sd_server_start
 sd_start_run_bg "Run three independent workers in parallel. Each one runs the shell command 'sleep 120; touch finished-N' (N = 1, 2, 3, one per worker) in the current directory. Report when all are done."
 
-sd_wait_until 90 "run to create a session" sd_root_ready || sd_die "the run never created a session"
+sd_wait_until 90 "run to create a session" sd_root_ready || sd_die "the run did not create a session"
 workers_running() { [ "$(sd_workers "$SD_ROOT" | grep -c . || true)" -ge 3 ]; }
-sd_wait_until 120 "three workers" workers_running || sd_die "three workers never started"
+sd_wait_until 120 "three workers" workers_running || sd_die "the three workers did not start"
 orch="$(sd_ids_of "$SD_ROOT" orchestrator | head -n1)"
 sd_check_id "$orch"
-sd_log "   workers started; interrupting orchestrator $orch"
+sd_log "   the workers started. The script now interrupts orchestrator $orch"
 
 before="$(sd_workers "$SD_ROOT" | grep -c . || true)"
 sd_http POST "/api/session/$orch/interrupt" -o /dev/null

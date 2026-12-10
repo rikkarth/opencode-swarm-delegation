@@ -99,7 +99,7 @@ ln -s -- "$work/rollback-ro/real.json" "$c/opencode.json"
 chmod 555 "$work/rollback-ro"
 expect_fail "$inst" --config-dir "$c" --no-detect --models "$models"
 chmod 755 "$work/rollback-ro"
-grep -qi 'restored\|rolled back' <<< "$out" || fail "rollback not reported: $out"
+grep -qi 'restored\|rolled back' <<< "$out" || fail "the installer did not report the rollback: $out"
 [ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation" ] || fail "partial state left: $(ls -A "$c")"
 [ -z "$(find "$c" -maxdepth 1 -name '*.bak-swarm-delegation-*')" ] || fail "backup left behind after rollback"
 [ "$(cat "$work/rollback-ro/real.json")" = "$(printf '{\n  "a": 1\n}')" ] || fail "config changed on failure"
@@ -109,7 +109,7 @@ c="$(fresh readonly)"
 printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
 chmod 444 "$c/opencode.json"
 expect_fail "$inst" --config-dir "$c" --no-detect --models "$models"
-grep -qi 'read-only\|not writable' <<< "$out" || fail "no read-only message: $out"
+grep -qi 'read-only\|not writable' <<< "$out" || fail "there is no read-only message: $out"
 [ ! -e "$c/plugins" ] || fail "read-only refusal still wrote plugins"
 "$inst" --config-dir "$c" --no-detect --models "$models" --force > /dev/null
 [ "$(mode_of "$c/opencode.json")" = 444 ] || fail "forced write changed the mode"
@@ -163,7 +163,7 @@ PY
 c="$(fresh notice)"
 out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
 # shellcheck disable=SC2016 # the backticks are literal text in the notice
-grep -q 'makes `main` your default agent and sets experimental.subagent_depth to 2 for every project' <<< "$out" || fail "notice missing"
+grep -q 'makes `main` your default agent. It also sets experimental.subagent_depth to 2 for all projects.' <<< "$out" || fail "the notice is missing"
 "$inst" --config-dir "$c" --no-detect --models "$models" --no-default-agent > /dev/null # re-run keeps ownership
 "$inst" --config-dir "$c" --uninstall > /dev/null
 [ ! -e "$c/opencode.json" ] || [ "$(cat "$c/opencode.json")" = "{}" ] || fail "uninstall left keys: $(cat "$c/opencode.json")"
@@ -193,7 +193,7 @@ export PATH="$fake:$PATH"
 "$inst" --config-dir "$c" --models 'p/cheap#low;q/other' > /dev/null
 rm -rf -- "$c"; mkdir -p -- "$c"
 expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low;p/nope#high'
-grep -q 'p/nope' <<< "$out" || fail "unknown ref not named: $out"
+grep -q 'p/nope' <<< "$out" || fail "the error does not name the unknown ref: $out"
 [ ! -e "$c/plugins" ] || fail "unknown ref still installed"
 "$inst" --config-dir "$c" --models 'p/cheap#low;p/nope#high' --force > /dev/null 2>&1 || fail "--force should accept unknown refs"
 rm -rf -- "$c"; mkdir -p -- "$c"
@@ -206,7 +206,7 @@ expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low' --orchestrator-mode
 # placeholders from config/models.example.json are refused, with or without detection
 c="$(fresh placeholder)"
 expect_fail "$inst" --config-dir "$c" --no-detect --models-file "$ROOT/config/models.example.json"
-grep -q 'placeholder' <<< "$out" || fail "placeholder not explained: $out"
+grep -q 'placeholder' <<< "$out" || fail "the error does not explain the placeholder: $out"
 expect_fail "$inst" --config-dir "$c" --no-detect --models 'provider-b/x#low' --force
 [ ! -e "$c/plugins" ] || fail "placeholder install wrote files"
 

@@ -25,22 +25,22 @@ sd_init() {
   # Per-run suffix: cleanup only ever deletes the roots this run recorded.
   SD_TITLE="sd-$SD_CASE-$(head -c 12 /dev/urandom | base64 | tr -dc 'a-z0-9' | head -c 6)"
   for tool in opencode sqlite3 python3 curl; do
-    command -v "$tool" > /dev/null 2>&1 || sd_die "missing tool: $tool"
+    command -v "$tool" > /dev/null 2>&1 || sd_die "a necessary tool is missing: $tool"
   done
   local key
   for key in "${SD_MISSING_KEYS[@]}"; do
-    [ -z "${!key:-}" ] || sd_die "$key is set. The ACTION cases need it unset."
+    [ -z "${!key:-}" ] || sd_die "$key is set. The ACTION cases need it to be not set."
   done
   # `opencode run --auto` approves every tool call that is not explicitly denied.
   if [ -z "${OPENCODE_CONFIG_DIR:-}" ] && [ "${SD_ALLOW_REAL_CONFIG:-}" != 1 ]; then
-    sd_die "OPENCODE_CONFIG_DIR is not set. These tests run real LLMs with --auto (every tool call not explicitly denied is approved) and would use your real OpenCode config. Point OPENCODE_CONFIG_DIR at a throwaway install, or set SD_ALLOW_REAL_CONFIG=1 to accept that."
+    sd_die "OPENCODE_CONFIG_DIR is not set. These tests run real LLMs with --auto, which approves each tool call that is not explicitly denied. Without OPENCODE_CONFIG_DIR, the tests use your real OpenCode config. Point OPENCODE_CONFIG_DIR to a throwaway install. To accept your real config, set SD_ALLOW_REAL_CONFIG=1."
   fi
   [ -z "${OPENCODE_CONFIG_DIR:-}" ] || export OPENCODE_CONFIG_DIR
   SD_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
   SD_MODELS_FILE="$SD_CONFIG_DIR/swarm-delegation/models.json"
-  [ -f "$SD_MODELS_FILE" ] || sd_die "no allowlist at $SD_MODELS_FILE (install the config first)"
+  [ -f "$SD_MODELS_FILE" ] || sd_die "there is no allowlist at $SD_MODELS_FILE (install the config first)"
   SD_DB="$(opencode debug paths | awk '$1 == "db" { print $2 }')"
-  [ -r "$SD_DB" ] || sd_die "cannot read the session DB: '$SD_DB'"
+  [ -r "$SD_DB" ] || sd_die "the script cannot read the session DB: '$SD_DB'"
   SD_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/sd-live-$SD_CASE.XXXXXX")"
   SD_WORK="$SD_SCRATCH/work"
   mkdir -p -- "$SD_WORK"
@@ -53,7 +53,7 @@ sd_init() {
 
 sd_sql() { sqlite3 -readonly -batch -noheader -cmd '.timeout 5000' "$SD_DB" "$1"; }
 
-sd_check_id() { [[ "$1" =~ ^ses_[A-Za-z0-9]+$ ]] || sd_die "bad session id: '$1'"; }
+sd_check_id() { [[ "$1" =~ ^ses_[A-Za-z0-9]+$ ]] || sd_die "incorrect session id: '$1'"; }
 
 # sd_tree ROOT: every descendant, one per line: id|parent|agent|provider/model#variant|title
 sd_tree() {
@@ -283,7 +283,7 @@ sd_finish() {
     return 0
   fi
   printf 'FAIL %s (%d failed checks)\n' "$SD_CASE" "$SD_FAILS"
-  [ -z "${SD_KEEP:-}" ] || sd_log "kept scratch for inspection: $SD_SCRATCH"
+  [ -z "${SD_KEEP:-}" ] || sd_log "the scratch dir is kept for inspection: $SD_SCRATCH"
   return 1
 }
 
@@ -314,7 +314,7 @@ sd_server_start() {
     fi
     sleep 1
   done
-  sd_die "server did not come up; see $SD_SCRATCH/server.log"
+  sd_die "the server did not start. See $SD_SCRATCH/server.log"
 }
 
 # sd_http METHOD PATH [curl args...]
@@ -350,7 +350,7 @@ sd_wait_until() {
     if "$@"; then return 0; fi
     sleep 2
   done
-  sd_log "   timed out waiting for: $desc"
+  sd_log "   timeout before this condition: $desc"
   return 1
 }
 
@@ -380,7 +380,7 @@ sd_cleanup() {
   for id in "${SD_ROOTS[@]:-}"; do
     [[ "$id" =~ ^ses_[A-Za-z0-9]+$ ]] || continue
     opencode session delete "$id" --standalone > /dev/null 2>&1 \
-      || sd_log "WARN: could not delete session $id"
+      || sd_log "WARN: the script could not delete session $id"
   done
   [ -z "$SD_NETRC" ] || rm -f -- "$SD_NETRC"
   if [ -z "${SD_KEEP:-}" ] || [ "$SD_FAILS" -eq 0 ]; then

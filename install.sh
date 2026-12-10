@@ -9,30 +9,31 @@ usage() {
   cat <<'USAGE'
 Usage: ./install.sh [options]
 
-  --dry-run                  Show the diff and the file plan; write nothing.
-  --uninstall                Remove what this installer added (tracked in swarm-delegation/manifest.json).
-  --force                    Overwrite an existing agent main/orchestrator or edited plugin (backups are kept),
-                             write a read-only opencode.json, accept model refs `opencode models` does not
-                             list, and skip the final y/N question.
-  --no-default-agent         Do not set default_agent: main stays something you pick, not your default.
-                             experimental.subagent_depth is still set to 2.
-  --no-detect                Never run `opencode models` (it loads plugins and may use the network). Model
-                             refs are then not checked and there is no list to pick from.
-  --config-dir DIR           Config dir. Default: $OPENCODE_CONFIG_DIR, else ${XDG_CONFIG_HOME:-~/.config}/opencode.
-  --models SPEC              Worker model list: "prov/model#low,high=use text;prov2/model2#low".
-                             "#..." lists efforts, "=..." (optional) tells the orchestrator when to use it.
-                             List cheapest first.
-  --models-file FILE         A models.json (see config/models.example.json).
-  --main-model REF[#EFFORT]  Model for the main agent. Default: your default model.
+  --dry-run                  Show the diff and the file plan. Write nothing.
+  --uninstall                Remove the items that this installer added (see swarm-delegation/manifest.json).
+  --force                    Replace an existing main agent, orchestrator agent or edited plugin. The installer
+                             keeps backups. --force also writes a read-only opencode.json, accepts model refs
+                             that `opencode models` does not list, and skips the final y/N question.
+  --no-default-agent         Do not set default_agent. You must select the main agent yourself.
+                             The installer still sets experimental.subagent_depth to 2.
+  --no-detect                Do not run `opencode models`. (That command loads plugins and can use the network.)
+                             The installer then does not check model refs, and it has no list to select from.
+  --config-dir DIR           The config dir. Default: $OPENCODE_CONFIG_DIR. If that is not set:
+                             ${XDG_CONFIG_HOME:-~/.config}/opencode.
+  --models SPEC              The worker model list: "prov/model#low,high=use text;prov2/model2#low".
+                             "#..." lists the efforts. "=..." (optional) tells the orchestrator when to use
+                             the model. Put the cheapest model first.
+  --models-file FILE         A models.json file (see config/models.example.json).
+  --main-model REF[#EFFORT]  The model for the main agent. Default: your default model.
   --orchestrator-model REF[#EFFORT]
-                             Model for the orchestrator agent. Default: your default model.
-  -h, --help                 This help.
+                             The model for the orchestrator agent. Default: your default model.
+  -h, --help                 Show this help.
 
-With no model flags and no existing models.json, the installer lists `opencode models` and asks.
-Model refs you pass (--models, --models-file, --main-model, --orchestrator-model) are checked against
-that list; unknown ones are refused without --force. Placeholder providers from
-config/models.example.json (provider-a, provider-b) are always refused.
-On a terminal it shows the diff and asks y/N before writing; without one it just proceeds.
+If you give no model flags and there is no models.json, the installer shows `opencode models` and asks.
+The installer checks the model refs that you give (--models, --models-file, --main-model,
+--orchestrator-model) against that list. It refuses unknown refs, unless you use --force.
+It always refuses the placeholder providers from config/models.example.json (provider-a, provider-b).
+On a terminal, the installer shows the diff and asks y/N before it writes. Without a terminal, it continues.
 USAGE
 }
 
@@ -51,7 +52,7 @@ have_orch=0
 
 need_value() {
   if [ "$#" -lt 2 ] || [ -z "${2:-}" ]; then
-    echo "install.sh: $1 needs a value" >&2
+    echo "install.sh: $1 must have a value" >&2
     exit 2
   fi
 }
@@ -75,7 +76,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 if ! command -v python3 > /dev/null 2>&1; then
-  echo "install.sh: python3 is required" >&2
+  echo "install.sh: python3 is necessary. Install python3, then run again." >&2
   exit 1
 fi
 
@@ -104,8 +105,8 @@ if [ "$uninstall" -eq 1 ]; then
   exec python3 -I "$ROOT/lib/install.py" uninstall --cfg "$cfg_dir" ${py_flags[@]+"${py_flags[@]}"}
 fi
 
-[ -n "$models_file" ] && [ ! -f "$models_file" ] && { echo "install.sh: --models-file not found: $models_file" >&2; exit 2; }
-[ -n "$models" ] && [ -n "$models_file" ] && { echo "install.sh: use --models or --models-file, not both" >&2; exit 2; }
+[ -n "$models_file" ] && [ ! -f "$models_file" ] && { echo "install.sh: --models-file: the file does not exist: $models_file" >&2; exit 2; }
+[ -n "$models" ] && [ -n "$models_file" ] && { echo "install.sh: use --models or --models-file. Do not use the two flags together." >&2; exit 2; }
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
@@ -137,10 +138,12 @@ status=0
 python3 -I "$ROOT/lib/install.py" "${args[@]}" ${py_flags[@]+"${py_flags[@]}"} || status=$?
 if [ "$status" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
   echo
-  echo "Use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode   (or, for your normal config dir, run 'opencode service restart' or restart the OpenCode app, then start a new session)"
+  echo "To use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode"
+  echo "For your normal config dir: run 'opencode service restart' or restart the OpenCode app. Then start a new session."
   if [ "$no_default_agent" -eq 1 ]; then
-    echo "default_agent was not set: pick the main agent yourself in OpenCode."
+    echo "The installer did not set default_agent. Select the main agent yourself in OpenCode."
   fi
-  echo "Edit the worker model list any time: $cfg_dir/swarm-delegation/models.json (no restart; the prompt menu in opencode.json is not regenerated, re-run install.sh --models-file to refresh it)."
+  echo "You can edit the worker model list at any time: $cfg_dir/swarm-delegation/models.json (no restart is necessary)."
+  echo "An edit does not change the prompt menu in opencode.json. To update the menu, run install.sh --models-file again."
 fi
 exit "$status"
