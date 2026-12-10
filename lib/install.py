@@ -166,6 +166,84 @@ def dump(data, indent=2):
     return json.dumps(data, indent=indent, ensure_ascii=False) + "\n"
 
 
+# --------------------------------------------------------------------------- in-place removal
+
+def _members(seg):
+    """Members of the JSON object text `seg` as (key, key_start, value_start, value_end), or None."""
+    dec = json.JSONDecoder()
+    n = len(seg)
+
+    def ws(i):
+        while i < n and seg[i] in " \t\r\n":
+            i += 1
+        return i
+
+    try:
+        i = ws(seg.index("{") + 1)
+        out = []
+        while i < n and seg[i] != "}":
+            if seg[i] != '"':
+                return None
+            key, e = json.decoder.scanstring(seg, i + 1)
+            j = ws(e)
+            if seg[j] != ":":
+                return None
+            vstart = ws(j + 1)
+            _, vend = dec.raw_decode(seg, vstart)
+            out.append((key, i, vstart, vend))
+            i = ws(vend)
+            if i < n and seg[i] == ",":
+                i = ws(i + 1)
+        return out
+    except (ValueError, IndexError):
+        return None
+
+
+def _splice_obj(seg, old, new):
+    """Text for `new` made by deleting members from the object text `seg` (which parses to `old`),
+    leaving every other byte alone. None when `new` needs anything but deletions."""
+    members = _members(seg)
+    if not members or len({m[0] for m in members}) != len(members):
+        return None
+    if any(k not in old for k in new):
+        return None
+    kept = []
+    for idx, (key, ks, vs, ve) in enumerate(members):
+        if key not in new:
+            continue
+        text = seg[ks:ve]
+        if new[key] != old[key]:
+            if not (isinstance(old[key], dict) and isinstance(new[key], dict)):
+                return None
+            inner = _splice_obj(seg[vs:ve], old[key], new[key])
+            if inner is None:
+                return None
+            text = seg[ks:vs] + inner
+        kept.append((seg[members[idx - 1][3]:ks] if idx else "", text))
+    head, tail = seg[: members[0][1]], seg[members[-1][3]:]
+    if not kept:
+        return head.rstrip() + tail.lstrip()
+    return head + "".join((sep if n else "") + text for n, (sep, text) in enumerate(kept)) + tail
+
+
+def splice_remove(old_text, old, new):
+    """Text for `new` when it only removes keys from `old`, keeping the rest of the file (indent,
+    key order, spacing) byte-identical. None when that is not possible."""
+    if not old_text:
+        return None
+    a, b = old_text.find("{"), old_text.rfind("}")
+    if a < 0 or b < a:
+        return None
+    seg = _splice_obj(old_text[a:b + 1], old, new)
+    if seg is None:
+        return None
+    candidate = old_text[:a] + seg + old_text[b + 1:]
+    try:
+        return candidate if json.loads(candidate) == new else None
+    except json.JSONDecodeError:
+        return None
+
+
 # --------------------------------------------------------------------------- models
 
 def parse_models_spec(spec):
@@ -596,15 +674,19 @@ def cmd_install(args):
             added[f"agents.{name}"] = rendered["agents"][name]
         new_text = render_config(cfg_text, data, new)
 
-    backup = prev.get("config", {}).get("backup")
-    written_sha = prev.get("config", {}).get("written_sha")
+    pc = prev.get("config", {})
+    backup, backup_sha = pc.get("backup"), pc.get("backup_sha")
+    restorable, written_sha = pc.get("backup_restorable", False), pc.get("written_sha")
     if config_changed or conflicts:
         if cfg_text is not None:
             this_backup = make_backup(cfg_path)
             say(f"\nBackup: {this_backup}")
-            # The first backup is the pre-install original; uninstall restores it if nothing else changed.
-            if not backup or not os.path.exists(backup):
-                backup = this_backup
+            # The manifest follows this run's backup. It only holds the pre-install original (so
+            # uninstall may restore it byte for byte) when this is the first install: on a re-install
+            # it holds our own earlier output, and uninstall must remove keys instead.
+            backup, backup_sha, restorable = this_backup, sha(cfg_text), manifest is None
+        else:
+            backup, backup_sha, restorable = None, None, False
         note_symlink(cfg_path)
         write_text(cfg_path, new_text)
         written_sha = sha(new_text)
@@ -637,6 +719,8 @@ def cmd_install(args):
             "keys": keys_rec,
             "agents": agents_rec,
             "backup": backup,
+            "backup_sha": backup_sha,
+            "backup_restorable": restorable,
             "written_sha": written_sha,
         },
         "files": files_rec,
@@ -661,13 +745,13 @@ def cmd_uninstall(args):
     kept = []
 
     for name, digest in meta.get("agents", {}).items():
-        agents = new.get("agents", {})
-        if name in agents:
+        agents = new.get("agents")
+        if isinstance(agents, dict) and name in agents:
             if chash(agents[name]) == digest:
                 del agents[name]
             else:
                 kept.append(f'agents.{name} was edited since install: left in place')
-    if "agents" in new and not new["agents"] and meta.get("created_agents"):
+    if isinstance(new.get("agents"), dict) and not new["agents"] and meta.get("created_agents"):
         del new["agents"]
     for dotted, value in meta.get("keys", {}).items():
         if dotted == "default_agent":
@@ -684,23 +768,41 @@ def cmd_uninstall(args):
             if isinstance(exp, dict) and not exp and meta.get("created_experimental"):
                 del new["experimental"]
 
-    remove_cfg_file = meta.get("created_file") and new == {}
+    remove_cfg_file = bool(meta.get("created_file")) and new == {} and cfg_text is not None
+    # Restore the pre-install backup byte for byte only when it is certain to be the pre-install
+    # original (first install: backup_restorable), unchanged since, and the file is still exactly
+    # what we wrote. In every other case remove our keys and leave the user's edits alone.
     backup = meta.get("backup")
-    restore = (
+    restore = bool(
         cfg_text is not None
         and not remove_cfg_file
+        and meta.get("backup_restorable")
         and backup
-        and os.path.exists(backup)
+        and os.path.isfile(backup)
+        and meta.get("backup_sha") == sha(open(backup, "rb").read())
         and meta.get("written_sha") == sha(cfg_text)
     )
-    new_text = read_text(backup) if restore else dump(new, detect_indent(cfg_text) if cfg_text else 2)
+    how = ""
     if restore:
+        new_text = read_text(backup)
         new = json.loads(new_text)
+        how = " (restoring the pre-install backup)"
+    elif new != data:
+        new_text = splice_remove(cfg_text, data, new)
+        if new_text is None:
+            new_text = dump(new, detect_indent(cfg_text) if cfg_text else 2)
+            how = " (the file is re-written as JSON with the same indent: comments and spacing are not kept)"
+        else:
+            how = " (keys removed in place: the rest of the file is untouched)"
+    else:
+        new_text = cfg_text
     say(f"Config dir: {cfg}")
-    if remove_cfg_file:
+    if cfg_text is None:
+        say(f"\n{cfg_path} does not exist: nothing to remove from it")
+    elif remove_cfg_file:
         say(f"\n{cfg_path}: created by the installer and now empty: will be removed")
     elif new != data:
-        say("\n--- opencode.json diff ---" + (" (restoring the pre-install backup)" if restore else ""))
+        say("\n--- opencode.json diff ---" + how)
         sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
     else:
         say("opencode.json: nothing to remove")
@@ -726,8 +828,9 @@ def cmd_uninstall(args):
         say("\nDry run: nothing written.")
         return 0
     if remove_cfg_file:
-        os.remove(cfg_path)
-    elif new != data:
+        if os.path.lexists(cfg_path):
+            os.remove(cfg_path)
+    elif cfg_text is not None and new != data:
         backup = make_backup(cfg_path)
         say(f"\nBackup: {backup}")
         note_symlink(cfg_path)
