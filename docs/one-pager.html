@@ -124,7 +124,7 @@
 <header>
   <div>
     <h1>opencode-swarm-delegation</h1>
-    <div class="sub">OpenCode v2.4.5 · v0.1.x, experimental · several times the tokens of a normal session</div>
+    <div class="sub">OpenCode v2.4.5 · v0.1.x, experimental · uses several times the tokens of a normal session</div>
   </div>
   <div class="legend">
     <span><svg width="46" height="10"><defs><marker id="lg1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#0B7F75"/></marker><marker id="lg2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#B85C00"/></marker></defs><line x1="2" y1="5" x2="40" y2="5" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#lg1)"/></svg>down: task, context, follow-ups</span>
@@ -184,8 +184,8 @@
         <text x="222" y="280">subagent *</text><text x="386" y="280" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
         <text x="222" y="297">subagent orchestrator</text><text x="386" y="297" text-anchor="end" fill="#1B7A3E" font-weight="700">allow</text>
       </g>
-      <text x="222" y="322" font-size="11.5" font-weight="700">every task, even small, goes</text>
-      <text x="222" y="337" font-size="11.5" font-weight="700">to an orchestrator</text>
+      <text x="222" y="322" font-size="11.5" font-weight="700">each task, also a small task,</text>
+      <text x="222" y="337" font-size="11.5" font-weight="700">goes to an orchestrator</text>
 
       <!-- main <-> orch -->
       <g font-size="11" fill="#0B7F75">
@@ -207,7 +207,7 @@
       <rect x="552" y="172" width="188" height="22" rx="11" fill="#fff"/>
       <text x="646" y="187" text-anchor="middle" font-size="11.5" font-weight="700" fill="#112230">your pinned model</text>
       <text x="552" y="211" font-size="11" fill="#B6C6D0">one worker per unit, in parallel</text>
-      <text x="552" y="226" font-size="11" fill="#B6C6D0">verifies outputs before reporting</text>
+      <text x="552" y="226" font-size="11" fill="#B6C6D0">verifies results, then reports</text>
       <line x1="552" y1="236" x2="740" y2="236" stroke="#3A5063"/>
       <text x="552" y="251" font-size="11" fill="#B6C6D0">permissions</text>
       <g font-size="10.5" class="t-mono" fill="#fff">
@@ -248,7 +248,7 @@
       <text x="912" y="287" font-size="11.5" fill="#51636F">read-only search</text>
       <rect x="912" y="304" width="162" height="22" rx="11" fill="#E3EAEE"/>
       <text x="993" y="319" text-anchor="middle" font-size="10.5" class="t-mono">model#effort per call</text>
-      <text x="993" y="368" text-anchor="middle" font-size="11.5" fill="#51636F">workers cannot spawn further</text>
+      <text x="993" y="368" text-anchor="middle" font-size="11.5" fill="#51636F">workers cannot start subagents</text>
 
       <!-- depth bracket -->
       <path d="M206,388 V398 H1090 V388" fill="none" stroke="#112230" stroke-width="1.5"/>
@@ -276,17 +276,17 @@
       <!-- bubble 1 -->
       <rect x="40" y="30" width="190" height="46" rx="10" fill="#fff" stroke="#112230" stroke-width="1.5"/>
       <text x="54" y="51" font-size="15" font-weight="700">One short ack</text>
-      <text x="54" y="67" font-size="11" fill="#51636F">e.g. "On it.", "Checking."</text>
+      <text x="54" y="67" font-size="11" fill="#51636F">example: "On it.", "Checking."</text>
 
       <!-- bubble 2 -->
       <rect x="40" y="118" width="190" height="66" rx="10" fill="#fff" stroke="#B85C00" stroke-width="2"/>
       <text x="54" y="139" font-size="15" font-weight="700" fill="#B85C00">ACTION</text>
-      <text x="54" y="157" font-size="11" fill="#112230">sent at once, even mid-run</text>
+      <text x="54" y="157" font-size="11" fill="#112230">sent at once, also mid-run</text>
       <text x="54" y="172" font-size="11" fill="#112230">bare, numbered, no status</text>
 
       <!-- workers running label -->
-      <text x="40" y="214" font-size="11.5" fill="#0B7F75" font-weight="700">workers running</text>
-      <text x="40" y="230" font-size="11" fill="#51636F">main is not woken up</text>
+      <text x="40" y="214" font-size="11.5" fill="#0B7F75" font-weight="700">workers run</text>
+      <text x="40" y="230" font-size="11" fill="#51636F">nothing wakes main</text>
 
       <!-- held box -->
       <rect x="262" y="100" width="174" height="150" rx="8" fill="#FFF7EC" stroke="#B85C00" stroke-width="1.5" stroke-dasharray="6 4"/>
@@ -297,8 +297,8 @@
       </g>
       <line x1="272" y1="170" x2="426" y2="170" stroke="#E7BF93"/>
       <text x="272" y="188" font-size="11.5" font-weight="700" class="t-mono">orchestrator-quiet</text>
-      <text x="272" y="205" font-size="11" fill="#112230">keeps the orchestrator</text>
-      <text x="272" y="220" font-size="11" fill="#112230">from going idle while its</text>
+      <text x="272" y="205" font-size="11" fill="#112230">holds the orchestrator</text>
+      <text x="272" y="220" font-size="11" fill="#112230">in the idle hook while its</text>
       <text x="272" y="235" font-size="11" fill="#112230">workers run</text>
       <!-- blocked arrow -->
       <path d="M261,150 H240" stroke="#B85C00" stroke-width="2.5" fill="none" stroke-dasharray="3 3"/>
@@ -307,16 +307,16 @@
       <!-- bubble 3 -->
       <rect x="40" y="290" width="190" height="66" rx="10" fill="#fff" stroke="#112230" stroke-width="2.5"/>
       <text x="54" y="311" font-size="15" font-weight="700">Final result</text>
-      <text x="54" y="329" font-size="11" fill="#112230">one concise report.</text>
-      <text x="54" y="344" font-size="11" fill="#112230">no ACTION repeated.</text>
+      <text x="54" y="329" font-size="11" fill="#112230">one short report.</text>
+      <text x="54" y="344" font-size="11" fill="#112230">no repeated ACTION.</text>
 
       <!-- plain note -->
       <g>
         <rect x="262" y="276" width="174" height="80" rx="8" fill="none" stroke="#A9B8C2"/>
         <text x="272" y="296" font-size="11.5" font-weight="700">Checked in live runs</text>
-        <text x="272" y="313" font-size="11" fill="#51636F">main sent one short ack, maybe</text>
-        <text x="272" y="328" font-size="11" fill="#51636F">an ACTION, then the result.</text>
-        <text x="272" y="344" font-size="11" fill="#51636F">One report up per plain run.</text>
+        <text x="272" y="313" font-size="11" fill="#51636F">main sent one short ack, zero</text>
+        <text x="272" y="328" font-size="11" fill="#51636F">or one ACTION, then the result.</text>
+        <text x="272" y="344" font-size="11" fill="#51636F">One report for each plain run.</text>
       </g>
     </svg>
   </section>
@@ -326,10 +326,10 @@
 <div class="colB">
   <!-- 3. ALLOWLIST -->
   <section class="panel">
-    <div class="hd"><h2>Model allowlist <small>your allowed models, example shown</small></h2>
+    <div class="hd"><h2>Model allowlist <small>your allowed models, an example</small></h2>
     <div class="key">
       <span><span class="chip rec">low</span> recommended</span>
-      <span><span class="chip alt">high</span> if tricky</span>
+      <span><span class="chip alt">high</span> if difficult</span>
       <span><span class="chip none">max</span> not allowed</span>
     </div></div>
     <div class="al">
@@ -354,7 +354,7 @@
         <div class="use">Hard debugging, design, or after a cheaper worker failed</div>
       </div>
     </div>
-    <div class="note">Example only. Your allowed models and efforts go in models.json.</div>
+    <div class="note">This is an example. Put your allowed models and efforts in models.json.</div>
     <div class="rej">
       <b>Rejected calls (unit-tested)</b>
       <ul>
@@ -370,7 +370,7 @@
 
   <!-- 6. TESTS -->
   <section class="panel">
-    <h2>Tests <small>cases 1, 2, 6, 7 re-run by script and pass; 9 checked by hand earlier</small></h2>
+    <h2>Tests <small>cases 1, 2, 6, 7 run again by script and pass. 9 cases checked manually before</small></h2>
     <div class="tests">
       <div class="tt fix"><div class="n">1</div><div class="l">Happy path, 3 units</div></div>
       <div class="tt fix"><div class="n">2</div><div class="l">ACTION mid-run</div></div>
@@ -385,7 +385,7 @@
       <div class="tt man"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
       <div class="tt man"><div class="n">12</div><div class="l">Build spawns general</div></div>
       <div class="tt fix man"><div class="n">13</div><div class="l">Reload dedupe</div></div>
-      <div class="tt sum"><div class="l">4 of 13 re-run</div><div class="h">Cases 1, 2, 6, 7 pass via the packaged scripts (7 is the trivial-question smoke check). Grey: checked by hand on an earlier setup, not yet re-run. Amber: failed first, then fixed.</div></div>
+      <div class="tt sum"><div class="l">4 of 13 run again</div><div class="h">Cases 1, 2, 6, 7 pass with the packaged scripts (7 is the smoke check for a trivial question). Grey: checked manually on an earlier setup, not yet run again. Amber: failed first, then fixed.</div></div>
     </div>
   </section>
 
@@ -398,27 +398,27 @@
       <div class="card m">
         <div class="f">model-allowlist.ts</div>
         <span class="hook">tool execute.before</span>
-        <p>Fails a worker call when the model or effort is not allowed. The error lists the allowed refs. The orchestrator must set both on every call.</p>
-        <div class="note">main to orchestrator may omit the model.</div>
+        <p>Makes a worker call fail if the model or effort is not allowed. The error lists the allowed refs. The orchestrator must set both on each call.</p>
+        <div class="note">A call from main to an orchestrator can omit the model.</div>
       </div>
       <div class="card q">
         <div class="f">orchestrator-quiet.ts</div>
         <span class="hook">session experimental.idle</span>
-        <p>Holds the orchestrator while its workers run (at most quiet_max_wait_minutes, default 30), so progress never wakes main. Sends each new ACTION to main at once.</p>
-        <div class="flow"><i>main transcript</i><b>+</b><i>fixed synthetic ID</i><b>= once, even after reload or restart</b></div>
+        <p>Holds the orchestrator while its workers run (maximum quiet_max_wait_minutes, default 30). Thus, progress does not wake main. Sends each new ACTION to main immediately.</p>
+        <div class="flow"><i>main transcript</i><b>+</b><i>fixed synthetic ID</i><b>= one time, also after a reload or restart</b></div>
       </div>
       <div class="card c">
         <div class="f">subagent-cascade.ts</div>
         <span class="hook">event session.execution.interrupted</span>
-        <p>A user interrupt stops the session's descendants, recursively. Then it interrupts the session once more, so cancelled reports do not restart it.</p>
-        <div class="note">Only for reason "user".</div>
+        <p>A user interrupt stops all descendants of the session, recursively. Then the plugin interrupts the session one more time, so that cancelled reports do not start it again.</p>
+        <div class="note">Only for the reason "user".</div>
       </div>
     </div>
   </section>
 
   <!-- 5. WHERE -->
   <section class="panel where">
-    <h2>Where it lives</h2>
+    <h2>Location of the files</h2>
     <dl>
       <dt>config</dt>
       <dd>~/.config/opencode/opencode.json</dd>
@@ -434,12 +434,12 @@
   <section class="panel lim">
     <h2>Limits</h2>
     <ul>
-      <li><b>Idle main: interrupt does not reach the tree</b> (session/execution.ts:112-118). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
-      <li><b>Browser tools</b> come from the attached desktop app. Subagents get them too, only while it is attached. Absent in headless <code>opencode run</code>.</li>
-      <li><b>Mostly prompt-driven.</b> main's silence, one short ack (e.g. "On it.", "Checking."), model choice and ACTION first are asked for, not enforced.</li>
-      <li class="soft">Restart dedupe: unit tests only. A plugin reload was tested live.</li>
+      <li><b>Idle main: an interrupt does not get to the tree</b> (session/execution.ts:112-118). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
+      <li><b>Browser tools</b> come from the attached desktop app. Subagents also get them, but only while the app is attached. Headless <code>opencode run</code> does not have them.</li>
+      <li><b>Prompts control most behaviour.</b> The prompts ask for these items, but nothing enforces them: the silence of main, one short ack (example: "On it.", "Checking."), the model choice, and ACTION first.</li>
+      <li class="soft">Restart dedupe: only unit tests. We did a live test of a plugin reload.</li>
       <li class="soft"><code>subagent_depth</code> is an experimental key.</li>
-      <li class="soft">Codemode <code>agent()</code> and <code>llm()</code> skip the allowlist; a permission cannot block them without denying <code>execute</code>.</li>
+      <li class="soft">Codemode <code>agent()</code> and <code>llm()</code> skip the allowlist. A permission cannot block them without a deny of <code>execute</code>.</li>
       <li class="soft">Automations deny subagents (automation.ts:296).</li>
     </ul>
   </section>
@@ -449,7 +449,7 @@
 <div class="rowD">
   <!-- 8. CITATIONS -->
   <section class="panel">
-    <h2>Source citations <small>OpenCode v2.4.5, paths under packages/core/src/ unless shown</small></h2>
+    <h2>Source citations <small>OpenCode v2.4.5. Paths are under packages/core/src/, unless a different path is shown</small></h2>
     <div class="cites">
       <span>session/subagent-depth.ts:14</span><span>limit = subagent_depth ?? 1</span>
       <span>session/execution/subagent-report.ts:66,72</span><span>report = child's last text</span>
@@ -458,12 +458,12 @@
       <span>tool/plugin/subagent.ts:96</span><span>depth limit error</span>
       <span>session/runner/llm.ts:200</span><span>experimental.idle hook</span>
       <span>tool/plugin/subagent.ts:142</span><span>model = override, else agent, else parent</span>
-      <span>packages/plugin/src/effect/tool.ts:57</span><span>only execute.before may reject a call</span>
-      <span>permission/policy.ts:93-101</span><span>last matching rule wins, no model check</span>
+      <span>packages/plugin/src/effect/tool.ts:57</span><span>only execute.before can reject a call</span>
+      <span>permission/policy.ts:93-101</span><span>the last rule that matches applies, no model check</span>
       <span>automation.ts:296</span><span>unattended runs: subagent * deny</span>
       <span>session/execution.ts:112-118</span><span>idle session: interrupt returns early</span>
       <span>plugin.ts:141-165</span><span>reload: old scope closed, module state lost</span>
-      <span>session/inbox.ts:178-199</span><span>same synthetic ID is admitted once</span>
+      <span>session/inbox.ts:178-199</span><span>core accepts a synthetic ID one time</span>
           </div>
   </section>
 </div>

@@ -1,6 +1,6 @@
 # How the pieces talk
 
-Who says what to whom, and which plugin acts where. Source references are OpenCode v2.4.5.
+This page tells who sends which message to whom, and where each plugin acts. The source references are to OpenCode v2.4.5.
 
 ```mermaid
 sequenceDiagram
@@ -26,22 +26,27 @@ sequenceDiagram
 
 ## Steps
 
-1. **Ack.** `main` sends the task to the orchestrator and tells you one short line ("On it."). It does not restate the task, plan or models.
-2. **Dispatch.** The orchestrator has no edit or shell tools. It starts one worker per unit of work, all in the same turn, each with a model and an effort from the allowlist.
-3. **ACTION early, and once.** If only you can do something, the orchestrator writes `ACTION: ...` in its very next reply, even while workers run. `orchestrator-quiet` sends it to `main` at once. `main` relays only the numbered ACTIONs. Each ACTION is sent once, deduped against `main`'s transcript and a deterministic synthetic message id, so a plugin reload or a restart does not repeat it.
-4. **Held progress.** Normally every worker report wakes the orchestrator, and an orchestrator that goes idle wakes `main` with a progress line. `orchestrator-quiet` waits in the idle hook until a worker settles (at most `quiet_max_wait_minutes`, default 30; on timeout it logs a warning and the orchestrator goes idle), so the orchestrator keeps working in the same run and `main` is not woken by progress. If a progress line still arrives, `main` replies with nothing.
-5. **Final.** When all workers are done, the orchestrator checks their claims with cheap reads, then sends one concise report. `main` turns it into a brief summary: what was done, where, committed or pushed.
-6. **Follow-ups.** `main` keeps the orchestrator's `sessionID` and sends related follow-ups and ACTION answers to the same session. The orchestrator does the same with each worker's `sessionID`. An unrelated task starts a new orchestrator.
-7. **Interrupt.** Stopping the orchestrator only stops that session in core. `subagent-cascade` listens for `session.execution.interrupted` with reason `user`, stops every descendant (only children whose `parentID` matches), waits up to 2 s for their cancelled reports to settle, then interrupts the orchestrator once more, but only if one of those reports woke it and no user message came after. A prompt sent inside that 2 s window can still be stopped too. Interrupting an idle `main` emits no event (`packages/core/src/session/execution.ts:112-118`), so it cannot cascade.
+1. **Acknowledgement.** `main` sends the task to the orchestrator. Then `main` sends you one short line ("On it."). It does not repeat the task, the plan or the models.
+2. **Dispatch.** The orchestrator has no edit tools and no shell tools. It starts one worker for each unit of work, all in the same turn. Each worker gets a model and an effort from the allowlist.
+3. **ACTION early, and one time.** Sometimes only you can do a thing. Then the orchestrator writes `ACTION: ...` in its next reply, also while workers run. `orchestrator-quiet` sends the ACTION to `main` immediately. `main` relays only the numbered ACTIONs. The plugin sends each ACTION one time. It finds duplicates in the transcript of `main` and through a deterministic synthetic message id. Thus, a plugin reload or a restart does not send the ACTION again.
+4. **Held progress.** Usually, each worker report wakes the orchestrator. Also, an orchestrator that goes idle wakes `main` with a progress line. To prevent this, `orchestrator-quiet` waits in the idle hook until a worker stops. The maximum wait is `quiet_max_wait_minutes` (default 30). At the timeout, the plugin logs a warning and the orchestrator goes idle. Thus, the orchestrator continues its work in the same run, and progress does not wake `main`. If a progress line arrives, `main` replies with no text.
+5. **Final report.** When all workers are done, the orchestrator checks their claims with cheap reads. Then it sends one short report. `main` makes a brief summary from it: what was done, where, and if it is committed or pushed.
+6. **Follow-ups.** `main` keeps the `sessionID` of the orchestrator. It sends related follow-ups and ACTION answers to the same session. The orchestrator does the same with the `sessionID` of each worker. An unrelated task starts a new orchestrator.
+7. **Interrupt.** In core, when you stop the orchestrator, only that session stops. `subagent-cascade` listens for `session.execution.interrupted` with the reason `user`. Then it does these steps:
+   1. It stops each descendant (only the children whose `parentID` matches).
+   2. It waits a maximum of 2 s for their cancelled reports.
+   3. It interrupts the orchestrator one more time, but only if one of those reports woke the orchestrator and no user message came after it.
 
-## What each plugin hooks
+   A prompt that you send in that 2 s window can also stop. An interrupt of an idle `main` sends no event (`packages/core/src/session/execution.ts:112-118`). Thus, it cannot cascade.
+
+## The hook of each plugin
 
 | Plugin | Hook | When it fires | Effect |
 |---|---|---|---|
-| `model-allowlist` | tool `execute.before` | Before any subagent tool call | Throws if the model or effort is not allowed, or a required model is missing. Fails closed: a non-string model, a missing agent id or a host without the hook API never lets a call through. The error lists the allowed refs. |
+| `model-allowlist` | tool `execute.before` | Before each subagent tool call | Throws an error if the model or effort is not allowed, or if a required model is missing. Fails closed: a model that is not a string, a missing agent id, or a host without the hook API does not let a call through. The error lists the allowed refs. |
 | `orchestrator-quiet` | session `experimental.idle` | When an orchestrator session is about to go idle | Waits while its workers run. Sends new ACTION lines to `main` as a synthetic message, with the text XML-escaped. |
 | `subagent-cascade` | event `session.execution.interrupted` | When a user interrupt stops a session | Interrupts all descendants, recursively. |
 
 ## What goes up
 
-A child reports only its last reply text to its parent (`packages/core/src/session/execution/subagent-report.ts:66,72`). Tool calls, logs and earlier turns never travel up. That is the base of the quiet middle: the prompts decide what the orchestrator writes as its last text, and the plugins keep it from writing it too early.
+A child sends only its last reply text to its parent (`packages/core/src/session/execution/subagent-report.ts:66,72`). Tool calls, logs and earlier turns do not go up. This is the base of the quiet middle level. The prompts control what the orchestrator writes as its last text. The plugins prevent the orchestrator from writing that text too early.

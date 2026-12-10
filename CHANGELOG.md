@@ -2,45 +2,45 @@
 
 ## 0.1.1 - 2026-12-10
 
-Security and robustness fixes from a public audit, plus documentation corrections.
+Security and robustness fixes from a public audit, and corrections to the documentation.
 
 Installer:
 
-- Writes are atomic and keep the file mode. A symlinked `opencode.json` is written through.
-- The manifest is treated as untrusted: only entries the installer could have written are used.
-- Files are written first and `opencode.json` last; a failure part way rolls back everything that run wrote.
-- A read-only `opencode.json` is refused unless `--force`.
-- Uninstall keeps keys and agents you edited after install, and keeps all backups.
-- Model refs are checked against `opencode models`. Unknown refs are refused unless `--force`. Placeholder refs (`provider-a`, `provider-b`) are always refused.
-- New flags: `--no-detect` (never run `opencode models`), `--no-default-agent` (leave `default_agent` alone). `--force` now also covers read-only files, unlisted refs and the final y/N question.
-- A notice says that `main` becomes the default agent and `experimental.subagent_depth` is set to 2 for every project. On a terminal the installer asks y/N after the diff.
-- The final message says how to restart OpenCode (`opencode service restart`).
+- Writes are atomic and keep the file mode. If `opencode.json` is a symlink, the installer writes to the target.
+- The installer does not trust the manifest. It uses only the entries that the installer can write.
+- The installer writes the files first and `opencode.json` last. If a write fails, the installer restores all the files that this run wrote.
+- The installer refuses a read-only `opencode.json`, unless you use `--force`.
+- Uninstall keeps the keys and agents that you edited after the install. It also keeps all backups.
+- The installer checks model refs against `opencode models`. It refuses unknown refs, unless you use `--force`. It always refuses placeholder refs (`provider-a`, `provider-b`).
+- New flags: `--no-detect` (do not run `opencode models`) and `--no-default-agent` (do not change `default_agent`). `--force` now also applies to read-only files, refs that are not listed, and the final y/N question.
+- A notice tells you that `main` becomes the default agent. It also tells you that `experimental.subagent_depth` becomes 2 for all projects. On a terminal, the installer shows the diff and then asks y/N.
+- The final message tells how to restart OpenCode (`opencode service restart`).
 
 Plugins:
 
-- `model-allowlist` fails closed: a non-string model, a missing agent id or a missing hook API never lets a call through. Models are looked up by own property only.
-- `subagent-cascade` keeps only children whose `parentID` matches, and re-interrupts the orchestrator only when a cancelled worker report woke it. A residual race inside the 2 s settle window remains.
-- `orchestrator-quiet` caps its hold at `quiet_max_wait_minutes` (default 30, set in `models.json`), XML-escapes ACTION text, and prunes its delivered map when a session goes idle.
+- `model-allowlist` fails closed. A model that is not a string, a missing agent id, or a missing hook API does not let a call through. The plugin finds models only by own property.
+- `subagent-cascade` keeps only the children whose `parentID` matches. It interrupts the orchestrator again only when a cancelled worker report woke it. A small race condition in the 2 s settle window is still open.
+- `orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 30, set in `models.json`). It XML-escapes the ACTION text. It removes old entries from its delivered map when a session goes idle.
 
 Live tests:
 
-- Refuse a real config unless `SD_ALLOW_REAL_CONFIG=1`, use per-run session titles, keep the server password out of argv, and clean up whole process groups.
+- The tests refuse a real config, unless `SD_ALLOW_REAL_CONFIG=1`. They use a different session title for each run. They keep the server password out of argv. They stop all processes in each process group at cleanup.
 
 Documentation:
 
-- One test claim everywhere: re-run through the packaged scripts on OpenCode 2.4.5, cases 1, 2, 6 and 7 pass; the other 9 were checked by hand on an earlier setup and have not yet been re-run. The earlier "13/13" claim is removed.
-- Added a status line, a cost and risk warning, the new flags, `quiet_max_wait_minutes`, and more known limits.
-- Replaced placeholder `--models` examples, fixed the clone URL, the restart instruction, the credits and several source citations.
+- All files now make the same test claim. We ran the packaged scripts again on OpenCode 2.4.5, and cases 1, 2, 6 and 7 pass. We checked the other 9 cases manually on an earlier setup, and we did not yet run them again. We removed the earlier "13/13" claim.
+- Added a status line, a warning about cost and risk, the new flags, `quiet_max_wait_minutes`, and more known limits.
+- Replaced the placeholder `--models` examples. Fixed the clone URL, the restart instruction, the credits and some source references.
 
 ## 0.1.0 - 2026-12-10
 
 First version. Tested on OpenCode 2.4.5.
 
 - `config/agents.json`: `main` (primary, default agent) and `orchestrator` (subagent, delegates only), `experimental.subagent_depth` 2.
-- `config/models.example.json`: allowlist of `provider/model` refs with allowed efforts, plus `require_model_for`.
-- Plugin `model-allowlist`: rejects worker calls with a model or effort that is not allowed.
-- Plugin `orchestrator-quiet`: holds orchestrator progress while workers run, sends each new ACTION to main once, deduped against main's transcript and a deterministic synthetic id.
+- `config/models.example.json`: an allowlist of `provider/model` refs with the allowed efforts, and `require_model_for`.
+- Plugin `model-allowlist`: rejects worker calls that use a model or effort that is not allowed.
+- Plugin `orchestrator-quiet`: holds orchestrator progress while workers run. It sends each new ACTION to main one time. It finds duplicates in the transcript of main and through a deterministic synthetic id.
 - Plugin `subagent-cascade`: a user interrupt stops all descendant sessions.
-- `install.sh` with `--dry-run`, `--uninstall`, `--force`, `--config-dir`, `--models`, `--models-file`, `--main-model`, `--orchestrator-model`. Backs up `opencode.json`, merges non-destructively, keeps a manifest in `<config dir>/swarm-delegation/`.
+- `install.sh` with `--dry-run`, `--uninstall`, `--force`, `--config-dir`, `--models`, `--models-file`, `--main-model`, `--orchestrator-model`. It makes a backup of `opencode.json`, merges without data loss, and keeps a manifest in `<config dir>/swarm-delegation/`.
 - `tests/unit` (bun) and `tests/installer/smoke.sh`.
-- `tests/live`: 13 scripted live cases with a runner. Cases 1, 2 and 6 were run through the scripts on OpenCode 2.4.5 and pass. The other ten were checked by hand earlier. (The "all 13 passed" claim was corrected in 0.1.1.)
+- `tests/live`: 13 scripted live cases with a runner. We ran cases 1, 2 and 6 with the scripts on OpenCode 2.4.5, and they pass. We checked the other ten cases manually before. (Version 0.1.1 corrected the "all 13 passed" claim.)

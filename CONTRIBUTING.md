@@ -1,6 +1,6 @@
 # Contributing
 
-Small, focused changes are easiest to review.
+Small changes with one purpose are the easiest to review.
 
 ## Setup
 
@@ -12,14 +12,14 @@ shellcheck install.sh tests/installer/smoke.sh
 
 ## Rules
 
-- Keep `install.sh` non-destructive: it must back up `opencode.json`, merge instead of overwrite, and record what it did in the manifest. Check `--dry-run` and `--uninstall` after any change.
-- A plugin change needs a unit test. A behaviour change in an agent prompt or a plugin also needs a manual run on a real OpenCode install (use `OPENCODE_CONFIG_DIR` with a throwaway dir and `--standalone`). Say which OpenCode version you used.
-- Prompts are not enforced. If you rely on the model obeying a prompt, say so in the docs under "Known limits".
-- Never commit secrets, MCP config, tokens, personal paths or hostnames. Use `~` for home paths.
-- Cite OpenCode source as `path:line` with the version, since internals may change.
+- `install.sh` must not destroy data. It must make a backup of `opencode.json`, merge instead of overwrite, and record its changes in the manifest. After each change, check `--dry-run` and `--uninstall`.
+- A plugin change must have a unit test. A change of behaviour in an agent prompt or a plugin must also have a manual run on a real OpenCode install. For that run, use `OPENCODE_CONFIG_DIR` with a throwaway dir and `--standalone`. Tell which OpenCode version you used.
+- Nothing enforces the prompts. If a change needs the model to obey a prompt, write this in the docs under "Known limits".
+- Do not commit secrets, MCP config, tokens, personal paths or hostnames. Use `~` for home paths.
+- Give OpenCode source references as `path:line` with the version, because the internals can change.
 
 ## Pull requests
 
-- One logical change per commit.
-- Describe what you ran and what passed.
+- Put one logical change in each commit.
+- Tell what you ran and what passed.
 - Update `CHANGELOG.md`.
