@@ -25,6 +25,9 @@ import tempfile
 PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
 MANIFEST_DIR = "swarm-delegation"
+MANIFEST_FILES = {f"plugins/{name}" for name in PLUGINS} | {f"{MANIFEST_DIR}/models.json"}
+MANIFEST_KEYS = {"default_agent", "experimental.subagent_depth"}
+BACKUP_PREFIX = "opencode.json.bak-swarm-delegation-"
 SUMMARY = {"changed": 0}
 
 
@@ -34,6 +37,10 @@ class Refuse(Exception):
 
 def say(msg=""):
     print(msg, flush=True)
+
+
+def warn(msg):
+    print(f"install.sh: warning: {msg}", file=sys.stderr, flush=True)
 
 
 def sha(data):
@@ -327,14 +334,79 @@ def render_agents(fragment, doc, main_model, orch_model):
     return frag
 
 
+def under(path, root):
+    root = os.path.realpath(root)
+    try:
+        return os.path.commonpath([os.path.realpath(path), root]) == root
+    except ValueError:
+        return False
+
+
+def valid_backup(path, cfg):
+    """A backup we may read back: absolute, in the config dir, named like ours."""
+    return (
+        isinstance(path, str)
+        and os.path.isabs(path)
+        and os.path.basename(path).startswith(BACKUP_PREFIX)
+        and os.path.realpath(os.path.dirname(path)) == os.path.realpath(cfg)
+        and under(path, cfg)
+    )
+
+
+def sanitize_manifest(raw, cfg):
+    """The manifest is on disk and so untrusted: keep only entries this installer could have written.
+    Anything else is ignored with a warning."""
+    if not isinstance(raw, dict):
+        raise Refuse("manifest.json is not a JSON object; fix or delete it first.")
+    c = raw.get("config")
+    if c is not None and not isinstance(c, dict):
+        warn("manifest: ignoring a malformed config section")
+    c = c if isinstance(c, dict) else {}
+    meta = {}
+    for flag in ("created_file", "created_experimental", "created_agents", "backup_restorable"):
+        if isinstance(c.get(flag), bool):
+            meta[flag] = c[flag]
+    for field in ("written_sha", "backup_sha"):
+        if isinstance(c.get(field), str):
+            meta[field] = c[field]
+    keys = c.get("keys") if isinstance(c.get("keys"), dict) else {}
+    meta["keys"] = {}
+    for k, v in keys.items():
+        if k in MANIFEST_KEYS:
+            meta["keys"][k] = v
+        else:
+            warn(f"manifest: ignoring unknown key entry {k!r}")
+    agents = c.get("agents") if isinstance(c.get("agents"), dict) else {}
+    meta["agents"] = {}
+    for name, digest in agents.items():
+        if name in OWNED_AGENTS and isinstance(digest, str):
+            meta["agents"][name] = digest
+        else:
+            warn(f"manifest: ignoring unknown agent entry {name!r}")
+    if c.get("backup") is not None:
+        if valid_backup(c["backup"], cfg):
+            meta["backup"] = c["backup"]
+        else:
+            warn(f"manifest: ignoring backup path {c['backup']!r} (not an opencode.json backup inside {cfg})")
+    files = raw.get("files") if isinstance(raw.get("files"), dict) else {}
+    clean_files = {}
+    for rel, digest in files.items():
+        if rel in MANIFEST_FILES and isinstance(digest, str) and under(os.path.join(cfg, rel), cfg):
+            clean_files[rel] = digest
+        else:
+            warn(f"manifest: ignoring file entry {rel!r} (not one of the files this installer writes, or outside {cfg})")
+    return {"config": meta, "files": clean_files}
+
+
 def load_manifest(cfg_dir):
     path = os.path.join(cfg_dir, MANIFEST_DIR, "manifest.json")
     if not os.path.exists(path):
         return path, None
     try:
-        return path, json.loads(read_text(path))
+        raw = json.loads(read_text(path))
     except json.JSONDecodeError:
         raise Refuse(f"{path} is not valid JSON; fix or delete it first.")
+    return path, sanitize_manifest(raw, cfg_dir)
 
 
 def confirm(question, args):
