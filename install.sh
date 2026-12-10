@@ -137,7 +137,7 @@ status=0
 python3 -I "$ROOT/lib/install.py" "${args[@]}" ${py_flags[@]+"${py_flags[@]}"} || status=$?
 if [ "$status" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
   echo
-  echo "Use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode   (or restart opencode if this is your normal config dir)"
+  echo "Use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode   (or, for your normal config dir, run `opencode service restart` or restart the OpenCode app, then start a new session)"
   if [ "$no_default_agent" -eq 1 ]; then
     echo "default_agent was not set: pick the main agent yourself in OpenCode."
   fi
