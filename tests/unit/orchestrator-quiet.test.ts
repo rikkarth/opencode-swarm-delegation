@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
-import { fakeQuietCtx } from "./helpers"
+import { fakeQuietCtx, writeModels } from "./helpers"
 
 const STATE = Symbol.for("opencode.plugin.orchestrator-quiet.state")
 const wipeState = () => delete (globalThis as any)[STATE] // simulates a server restart
@@ -99,24 +99,61 @@ describe("orchestrator-quiet", () => {
   })
 })
 
-describe("orchestrator-quiet: delivered map", () => {
-  const delivered = () => (globalThis as any)[STATE].delivered as Map<string, Set<string>>
+const withConfigDir = async (content: unknown, fn: () => Promise<void>) => {
+  const path = writeModels(content)
+  const old = process.env.OPENCODE_CONFIG_DIR
+  process.env.OPENCODE_CONFIG_DIR = path.replace(/\/swarm-delegation\/models\.json$/, "")
+  try {
+    await fn()
+  } finally {
+    if (old === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = old
+  }
+}
 
-  test("a session going idle with no workers is dropped from the global map", async () => {
-    const fake = fakeQuietCtx({ assistantTexts: ["ACTION: approve"] })
-    await run(await load("prune"), fake)
-    expect(delivered().has("child")).toBe(true)
-    await fake.hooks["experimental.idle"]({ sessionID: "child", background: [] })
-    expect(delivered().has("child")).toBe(false)
+describe("orchestrator-quiet: wait cap", () => {
+  test("maxWaitMs reads quiet_max_wait_minutes, else defaults to 30 min", async () => {
+    const mod = await import("../../plugins/orchestrator-quiet.ts?cap-read")
+    expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: 2 }))).toBe(120_000)
+    expect(mod.maxWaitMs(writeModels({ models: {} }))).toBe(30 * 60_000)
+    for (const bad of [0, -1, "5", null, Number.NaN]) {
+      expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: bad }))).toBe(30 * 60_000)
+    }
+    expect(mod.maxWaitMs(writeModels("{nope"))).toBe(30 * 60_000)
+    expect(mod.maxWaitMs("/nonexistent/models.json")).toBe(30 * 60_000)
+    expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: 1e9 }))).toBe(2_147_483_647)
   })
 
-  test("pruning does not cause a re-send: MAIN's transcript and the id still dedupe", async () => {
-    const fake = fakeQuietCtx({ assistantTexts: ["ACTION: approve"] })
-    const plugin = await load("prune-dedupe")
-    await run(plugin, fake)
-    await fake.hooks["experimental.idle"]({ sessionID: "child", background: [] })
-    await fake.hooks["experimental.idle"](fake.event) // workers again, set was pruned
-    expect(fake.sent).toHaveLength(1)
+  test("a worker that never settles releases the session after the cap, with a warning", async () => {
+    await withConfigDir({ models: {}, quiet_max_wait_minutes: 0.0005 }, async () => {
+      const fake = fakeQuietCtx({ assistantTexts: [] })
+      fake.ctx.session.wait = () => new Promise(() => {}) // never settles
+      const warnings: string[] = []
+      const warn = console.warn
+      console.warn = (m: string) => void warnings.push(String(m))
+      try {
+        const t = Date.now()
+        await run(await load("cap-timeout"), fake) // would hang for ever without the cap
+        expect(Date.now() - t).toBeLessThan(2000)
+      } finally {
+        console.warn = warn
+      }
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toMatch(/quiet_max_wait_minutes/)
+    })
+  })
+
+  test("no warning when a worker finishes before the cap", async () => {
+    const fake = fakeQuietCtx({ assistantTexts: [] })
+    const warnings: string[] = []
+    const warn = console.warn
+    console.warn = (m: string) => void warnings.push(String(m))
+    try {
+      await run(await load("cap-ok"), fake)
+    } finally {
+      console.warn = warn
+    }
+    expect(warnings).toEqual([])
   })
 })
 
@@ -148,3 +185,23 @@ describe("orchestrator-quiet: ACTION escaping", () => {
   })
 })
 
+describe("orchestrator-quiet: delivered map", () => {
+  const delivered = () => (globalThis as any)[STATE].delivered as Map<string, Set<string>>
+
+  test("a session going idle with no workers is dropped from the global map", async () => {
+    const fake = fakeQuietCtx({ assistantTexts: ["ACTION: approve"] })
+    await run(await load("prune"), fake)
+    expect(delivered().has("child")).toBe(true)
+    await fake.hooks["experimental.idle"]({ sessionID: "child", background: [] })
+    expect(delivered().has("child")).toBe(false)
+  })
+
+  test("pruning does not cause a re-send: MAIN's transcript and the id still dedupe", async () => {
+    const fake = fakeQuietCtx({ assistantTexts: ["ACTION: approve"] })
+    const plugin = await load("prune-dedupe")
+    await run(plugin, fake)
+    await fake.hooks["experimental.idle"]({ sessionID: "child", background: [] })
+    await fake.hooks["experimental.idle"](fake.event) // workers again, set was pruned
+    expect(fake.sent).toHaveLength(1)
+  })
+})

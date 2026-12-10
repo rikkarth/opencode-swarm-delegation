@@ -31,6 +31,10 @@
  * - State shared through globalThis (fast-path set, per-session lock) survives reloads in
  *   the same process; the lock serialises concurrent hook runs for one session.
  *
+ * Cap: the hold lasts at most `quiet_max_wait_minutes` (models.json, default 30). On timeout it
+ * logs a warning and returns, so the session goes idle and the normal report reaches MAIN.
+ * ACTION text is XML-escaped (& < >) inside the <background-result> body.
+ *
  * Interruption still works: the hook runs interruptibly. Source refs (v2.4.5):
  * session/runner/llm.ts (idle hook + inbox check), session/run-coordinator.ts
  * (awaitIdle after settled), session/execution/subagent-report.ts (delivery),
@@ -39,6 +43,8 @@
  */
 
 import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { modelsPath } from "./model-allowlist"
 
 const SOURCE = "orchestrator-quiet"
 const AGENTS = new Set(["orchestrator"])
@@ -52,6 +58,21 @@ type State = {
 // On globalThis, so a reloaded module instance shares it with the old one.
 const KEY = Symbol.for("opencode.plugin.orchestrator-quiet.state")
 const state: State = ((globalThis as any)[KEY] ??= { delivered: new Map(), locks: new Map() })
+
+// Longest time the hook holds a session for its workers. Read from models.json
+// ("quiet_max_wait_minutes", a positive number) on every run; default 30 minutes.
+const DEFAULT_MAX_WAIT_MINUTES = 30
+const MAX_TIMER_MS = 2_147_483_647
+const maxWaitMs = (path = modelsPath()): number => {
+  let minutes = DEFAULT_MAX_WAIT_MINUTES
+  try {
+    const v = JSON.parse(readFileSync(path, "utf8"))?.quiet_max_wait_minutes
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) minutes = v
+  } catch {
+    // Missing or unreadable file: the default applies. model-allowlist reports file problems.
+  }
+  return Math.min(Math.round(minutes * 60_000), MAX_TIMER_MS)
+}
 
 const normalise = (line: string) => line.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim().toLowerCase()
 
@@ -90,6 +111,10 @@ async function deliveredToParent(ctx: any, parentID: string, childID: string): P
   )
 }
 
+// The ACTION text sits inside an XML-like block: keep it from closing or forging tags.
+const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+const unescapeXml = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+
 // Deterministic id: the same ACTION from the same child is admitted once by core, whoever sends it.
 const actionID = (childID: string, action: string) =>
   `msg_oq_${childID.replace(/[^A-Za-z0-9]/g, "")}_${createHash("sha256").update(normalise(action)).digest("hex").slice(0, 24)}`
@@ -111,10 +136,6 @@ async function deliver(ctx: any, sessionID: string, parentID: string) {
   const unique = new Map<string, string>()
   for (const a of await currentActions(ctx, sessionID)) if (!seen.has(normalise(a))) unique.set(normalise(a), a)
   if (unique.size === 0) return
-// The ACTION text sits inside an XML-like block: keep it from closing or forging tags.
-const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-const unescapeXml = (text: string) => text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
-
   // MAIN's transcript is the durable record. If it can't be read, the deterministic id still dedupes.
   const atParent = await deliveredToParent(ctx, parentID, sessionID).catch(() => new Set<string>())
   for (const [key, action] of unique) {
@@ -164,10 +185,24 @@ const OrchestratorQuietPlugin = {
       // to go idle is not enough: a worker report landing in the same instant keeps it busy.
       if (session?.parentID) await withLock(sessionID, () => deliver(ctx, sessionID, session.parentID))
       // First finished worker wins; the hook runs again on the next turn end for the rest.
-      await Promise.race(workers.map((id) => ctx.session.wait({ sessionID: id }).catch(() => undefined)))
+      // Capped: a worker that never settles must not hold the session for ever.
+      const limit = maxWaitMs()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timedOut = Symbol("timeout")
+      const first = await Promise.race([
+        ...workers.map((id) => ctx.session.wait({ sessionID: id }).catch(() => undefined)),
+        new Promise((resolve) => (timer = setTimeout(() => resolve(timedOut), limit))),
+      ])
+      clearTimeout(timer)
+      if (first === timedOut) {
+        console.warn(
+          `[${SOURCE}] session ${sessionID}: no worker finished within ${Math.round(limit / 60_000)} min; releasing it to go idle. ` +
+            `Raise "quiet_max_wait_minutes" in models.json for longer workers.`,
+        )
+      }
     })
   },
 }
 
 export default OrchestratorQuietPlugin
-export { OrchestratorQuietPlugin, actionID, escapeXml, unescapeXml, actionLines, currentActions, deliveredToParent, normalise, texts }
+export { OrchestratorQuietPlugin, actionID, escapeXml, maxWaitMs, unescapeXml, actionLines, currentActions, deliveredToParent, normalise, texts }
