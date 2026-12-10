@@ -35,6 +35,10 @@ class Refuse(Exception):
     """A condition where we stop without writing anything."""
 
 
+class Failed(Exception):
+    """An I/O failure part way through; whatever was written has been put back."""
+
+
 def say(msg=""):
     print(msg, flush=True)
 
@@ -500,6 +504,70 @@ def confirm(question, args):
 
 # --------------------------------------------------------------------------- install
 
+class Txn:
+    """Every write and backup of a run, so a failure part way can put the old state back."""
+
+    def __init__(self):
+        self.entries = []  # (target, old bytes or None, mode or None)
+        self.backups = []
+        self.new_dirs = set()
+
+    def backup(self, path):
+        dest = make_backup(path)
+        self.backups.append(dest)
+        return dest
+
+    def write(self, path, data, default_mode):
+        target = os.path.realpath(path)
+        folder = os.path.dirname(target)
+        while not os.path.isdir(folder):
+            self.new_dirs.add(folder)
+            folder = os.path.dirname(folder)
+        old, mode = None, None
+        try:
+            with open(target, "rb") as fh:
+                old = fh.read()
+            mode = stat.S_IMODE(os.stat(target).st_mode)
+        except FileNotFoundError:
+            pass
+        write_atomic(target, data, default_mode)
+        # Recorded only once the rename happened: a write that fails leaves the target as it was.
+        self.entries.append((target, old, mode))
+
+    def rollback(self):
+        """Undo everything. Returns a list of things that could not be undone."""
+        left = []
+        for target, old, mode in reversed(self.entries):
+            try:
+                if old is None:
+                    os.unlink(target)
+                else:
+                    write_atomic(target, old, mode or 0o600)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                left.append(f"{target}: {exc}")
+        for path in self.backups:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        for folder in sorted(self.new_dirs, key=len, reverse=True):
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
+        return left
+
+
+def check_writable(path, args):
+    """Refuse to replace a read-only file unless --force."""
+    target = os.path.realpath(path)
+    if os.path.exists(target) and not os.access(target, os.W_OK) and not args.force:
+        raise Refuse(f"{target} is read-only. Make it writable, or re-run with --force to replace it (its mode is kept).")
+
+
+
 def cmd_install(args):
     cfg = os.path.abspath(args.cfg)
     src = os.path.abspath(args.src)
@@ -653,6 +721,8 @@ def cmd_install(args):
             raise Refuse("Stopped: existing config would be overwritten. Re-run with --force to replace it.")
 
     changes = config_changed or any(a != "same" for _, _, a in plan_files)
+    if config_changed or conflicts:
+        check_writable(cfg_path, args)
     if args.dry_run:
         say("\nDry run: nothing written." if changes else "\nDry run: nothing to do.")
         return 0
@@ -674,58 +744,70 @@ def cmd_install(args):
             added[f"agents.{name}"] = rendered["agents"][name]
         new_text = render_config(cfg_text, data, new)
 
+    # Order: plugins and models.json, then the manifest, then opencode.json last, so a failure never
+    # leaves a config that points at files that are not there. A failure puts everything back.
     pc = prev.get("config", {})
     backup, backup_sha = pc.get("backup"), pc.get("backup_sha")
     restorable, written_sha = pc.get("backup_restorable", False), pc.get("written_sha")
-    if config_changed or conflicts:
-        if cfg_text is not None:
-            this_backup = make_backup(cfg_path)
-            say(f"\nBackup: {this_backup}")
-            # The manifest follows this run's backup. It only holds the pre-install original (so
-            # uninstall may restore it byte for byte) when this is the first install: on a re-install
-            # it holds our own earlier output, and uninstall must remove keys instead.
-            backup, backup_sha, restorable = this_backup, sha(cfg_text), manifest is None
-        else:
-            backup, backup_sha, restorable = None, None, False
-        note_symlink(cfg_path)
-        write_text(cfg_path, new_text)
-        written_sha = sha(new_text)
+    write_cfg = bool(config_changed or conflicts)
+    txn = Txn()
+    try:
+        if write_cfg:
+            if cfg_text is not None:
+                this_backup = txn.backup(cfg_path)
+                say(f"\nBackup: {this_backup}")
+                # The manifest follows this run's backup. It only holds the pre-install original (so
+                # uninstall may restore it byte for byte) when this is the first install: on a
+                # re-install it holds our own earlier output, and uninstall must remove keys instead.
+                backup, backup_sha, restorable = this_backup, sha(cfg_text), manifest is None
+            else:
+                backup, backup_sha, restorable = None, None, False
+            written_sha = sha(new_text)
 
-    files_rec = dict(prev_files)
-    for dest, content, action in plan_files:
-        rel = os.path.relpath(dest, cfg)
-        if action == "same":
-            if os.path.exists(dest) and rel in prev_files:
-                files_rec[rel] = sha(open(dest, "rb").read())
-            elif os.path.exists(dest) and rel not in prev_files and open(dest, "rb").read() == content:
-                files_rec[rel] = sha(content)
-            continue
-        if action in ("update", "overwrite") and os.path.exists(dest):
-            make_backup(dest)
-        write_atomic(dest, content, 0o644)
-        files_rec[rel] = sha(content)
+        files_rec = dict(prev_files)
+        for dest, content, action in plan_files:
+            rel = os.path.relpath(dest, cfg)
+            if action == "same":
+                if os.path.exists(dest) and rel in prev_files:
+                    files_rec[rel] = sha(open(dest, "rb").read())
+                elif os.path.exists(dest) and rel not in prev_files and open(dest, "rb").read() == content:
+                    files_rec[rel] = sha(content)
+                continue
+            if action in ("update", "overwrite") and os.path.exists(dest):
+                txn.backup(dest)
+            txn.write(dest, content, 0o644)
+            files_rec[rel] = sha(content)
 
-    created_cfg = prev.get("config", {}).get("created_file", False) or cfg_text is None
-    keys_rec = {k: v for k, v in added.items() if not k.startswith("agents.")}
-    agents_rec = {k.split(".", 1)[1]: chash(v) for k, v in added.items() if k.startswith("agents.")}
-    manifest_new = {
-        "version": 1,
-        "installed_at": datetime.datetime.now().isoformat(timespec="seconds"),
-        "config": {
-            "file": os.path.basename(cfg_path),
-            "created_file": created_cfg,
-            "created_experimental": prev.get("config", {}).get("created_experimental", "experimental" not in data),
-            "created_agents": prev.get("config", {}).get("created_agents", "agents" not in data),
-            "keys": keys_rec,
-            "agents": agents_rec,
-            "backup": backup,
-            "backup_sha": backup_sha,
-            "backup_restorable": restorable,
-            "written_sha": written_sha,
-        },
-        "files": files_rec,
-    }
-    write_atomic(mpath, dump(manifest_new), 0o644)
+        created_cfg = prev.get("config", {}).get("created_file", False) or cfg_text is None
+        keys_rec = {k: v for k, v in added.items() if not k.startswith("agents.")}
+        agents_rec = {k.split(".", 1)[1]: chash(v) for k, v in added.items() if k.startswith("agents.")}
+        manifest_new = {
+            "version": 1,
+            "installed_at": datetime.datetime.now().isoformat(timespec="seconds"),
+            "config": {
+                "file": os.path.basename(cfg_path),
+                "created_file": created_cfg,
+                "created_experimental": prev.get("config", {}).get("created_experimental", "experimental" not in data),
+                "created_agents": prev.get("config", {}).get("created_agents", "agents" not in data),
+                "keys": keys_rec,
+                "agents": agents_rec,
+                "backup": backup,
+                "backup_sha": backup_sha,
+                "backup_restorable": restorable,
+                "written_sha": written_sha,
+            },
+            "files": files_rec,
+        }
+        txn.write(mpath, dump(manifest_new), 0o644)
+        if write_cfg:
+            note_symlink(cfg_path)
+            txn.write(cfg_path, new_text, 0o600)
+    except (Exception, KeyboardInterrupt) as exc:
+        left = txn.rollback()
+        msg = f"install failed ({type(exc).__name__}: {exc}); everything this run wrote was restored."
+        if left:
+            msg += "\nCould not restore: " + "; ".join(left)
+        raise Failed(msg)
     say(f"Manifest: {mpath}")
     say("\nInstalled.")
     return 0
@@ -824,6 +906,8 @@ def cmd_uninstall(args):
     for k in kept:
         say(f"  kept: {k}")
 
+    if cfg_text is not None and not remove_cfg_file and new != data:
+        check_writable(cfg_path, args)
     if args.dry_run:
         say("\nDry run: nothing written.")
         return 0
@@ -855,19 +939,22 @@ def main():
     for p in (pi, pu):
         p.add_argument("--cfg", required=True)
         p.add_argument("--dry-run", action="store_true")
+        p.add_argument("--force", action="store_true")
     pi.add_argument("--src", required=True)
     pi.add_argument("--models")
     pi.add_argument("--models-file")
     pi.add_argument("--models-list", help="file with `opencode models` output, for the interactive picker")
     pi.add_argument("--main-model")
     pi.add_argument("--orchestrator-model")
-    pi.add_argument("--force", action="store_true")
     args = ap.parse_args()
     try:
         return cmd_install(args) if args.cmd == "install" else cmd_uninstall(args)
     except Refuse as exc:
         print(f"install.sh: {exc}", file=sys.stderr)
         return 2
+    except Failed as exc:
+        print(f"install.sh: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

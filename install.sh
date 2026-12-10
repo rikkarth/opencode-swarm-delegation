@@ -72,11 +72,19 @@ if [ -z "$cfg_dir" ]; then
     cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
   fi
 fi
-mkdir -p -- "$cfg_dir"
-cfg_dir="$(cd -- "$cfg_dir" && pwd)"
+# Resolve to an absolute path without creating anything: --dry-run must leave no trace.
+if [ -d "$cfg_dir" ]; then
+  cfg_dir="$(cd -- "$cfg_dir" && pwd)"
+else
+  case "$cfg_dir" in
+    /*) ;;
+    *) cfg_dir="$PWD/$cfg_dir" ;;
+  esac
+fi
 
 py_flags=()
 if [ "$dry_run" -eq 1 ]; then py_flags+=(--dry-run); fi
+if [ "$force" -eq 1 ]; then py_flags+=(--force); fi
 
 if [ "$uninstall" -eq 1 ]; then
   exec python3 -I "$ROOT/lib/install.py" uninstall --cfg "$cfg_dir" ${py_flags[@]+"${py_flags[@]}"}
@@ -89,7 +97,6 @@ scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 
 args=(install --cfg "$cfg_dir" --src "$ROOT")
-[ "$force" -eq 1 ] && args+=(--force)
 [ -n "$models" ] && args+=(--models "$models")
 [ -n "$models_file" ] && args+=(--models-file "$models_file")
 [ "$have_main" -eq 1 ] && args+=(--main-model "$main_model")
@@ -104,6 +111,8 @@ if [ -z "$models" ] && [ -z "$models_file" ] && [ ! -f "$cfg_dir/swarm-delegatio
   fi
   args+=(--models-list "$scratch/models.txt")
 fi
+
+[ "$dry_run" -eq 1 ] || mkdir -p -- "$cfg_dir"
 
 status=0
 python3 -I "$ROOT/lib/install.py" "${args[@]}" ${py_flags[@]+"${py_flags[@]}"} || status=$?
