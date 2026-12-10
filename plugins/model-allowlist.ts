@@ -8,8 +8,8 @@
  * agents (main -> orchestrator) may omit `model`; the target agent's pinned model then applies.
  *
  * The list lives in a user-editable file, read on every call (no restart needed):
- *   $OPENCODE_CONFIG_DIR/orchestrator-tree/models.json
- *   (default: $XDG_CONFIG_HOME/opencode/orchestrator-tree/models.json, i.e. ~/.config/opencode/...)
+ *   $OPENCODE_CONFIG_DIR/swarm-delegation/models.json
+ *   (default: $XDG_CONFIG_HOME/opencode/swarm-delegation/models.json, i.e. ~/.config/opencode/...)
  * Shape:
  *   { "models": { "provider/model": { "efforts": ["low", "high"], "use": "when to use it" } },
  *     "require_model_for": ["orchestrator"] }
@@ -32,7 +32,7 @@ const DEFAULT_MUST_PICK = ["orchestrator"]
 /** Path of the allowlist file. Honours OPENCODE_CONFIG_DIR, then XDG_CONFIG_HOME. */
 export const modelsPath = (env: NodeJS.ProcessEnv = process.env): string => {
   const dir = env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
-  return join(dir, "orchestrator-tree", "models.json")
+  return join(dir, "swarm-delegation", "models.json")
 }
 
 /** Parse and validate the file content. Throws a clear error when it is unusable. */
@@ -73,7 +73,7 @@ export const loadAllowlist = (path = modelsPath()): Allowlist => {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error(
         `[model-allowlist] Allowlist file not found: ${path}\n` +
-          `Create it (see config/models.example.json in opencode-orchestrator-tree, or re-run install.sh).`,
+          `Create it (see config/models.example.json in opencode-swarm-delegation, or re-run install.sh).`,
       )
     }
     throw new Error(`[model-allowlist] Cannot read ${path}: ${(e as Error).message}`)

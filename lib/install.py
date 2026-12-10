@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Worker for install.sh: merge the orchestrator tree into an OpenCode config dir.
+"""Worker for install.sh: merge opencode-swarm-delegation into an OpenCode config dir.
 
 Subcommands (called by install.sh, not meant to be run by hand):
   install    merge agents, copy plugins, write models.json, write the manifest
@@ -22,7 +22,7 @@ import sys
 
 PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
-MANIFEST_DIR = "orchestrator-tree"
+MANIFEST_DIR = "swarm-delegation"
 SUMMARY = {"changed": 0}
 
 
@@ -477,7 +477,7 @@ def cmd_install(args):
     written_sha = prev.get("config", {}).get("written_sha")
     if config_changed or conflicts:
         if cfg_text is not None:
-            this_backup = f"{cfg_path}.bak-orchestrator-tree-{ts}"
+            this_backup = f"{cfg_path}.bak-swarm-delegation-{ts}"
             shutil.copy2(cfg_path, this_backup)
             say(f"\nBackup: {this_backup}")
             # The first backup is the pre-install original; uninstall restores it if nothing else changed.
@@ -496,7 +496,7 @@ def cmd_install(args):
                 files_rec[rel] = sha(content)
             continue
         if action in ("update", "overwrite") and os.path.exists(dest):
-            shutil.copy2(dest, f"{dest}.bak-orchestrator-tree-{ts}")
+            shutil.copy2(dest, f"{dest}.bak-swarm-delegation-{ts}")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "wb") as fh:
             fh.write(content)
@@ -607,7 +607,7 @@ def cmd_uninstall(args):
     if remove_cfg_file:
         os.remove(cfg_path)
     elif new != data:
-        backup = f"{cfg_path}.bak-orchestrator-tree-{stamp()}"
+        backup = f"{cfg_path}.bak-swarm-delegation-{stamp()}"
         shutil.copy2(cfg_path, backup)
         say(f"\nBackup: {backup}")
         write_text(cfg_path, new_text)

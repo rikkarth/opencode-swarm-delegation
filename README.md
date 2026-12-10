@@ -1,4 +1,4 @@
-# opencode-orchestrator-tree
+# opencode-swarm-delegation
 
 An OpenCode agent system in three layers, plus the plugins that keep it quiet and safe.
 
@@ -15,7 +15,7 @@ Tested with OpenCode v2.4.5 (the V2 config format: top-level `agents`, `permissi
 ## Install
 
 ```sh
-git clone <this repo> && cd opencode-orchestrator-tree
+git clone <this repo> && cd opencode-swarm-delegation
 ./install.sh --dry-run            # shows the diff, writes nothing
 ./install.sh                      # asks which models to use
 ```
@@ -40,8 +40,8 @@ What the installer does (and only this):
 |---|---|
 | Adds `default_agent`, `experimental.subagent_depth: 2`, `agents.main`, `agents.orchestrator` | `<config dir>/opencode.json` (timestamped backup first) |
 | Copies three plugins | `<config dir>/plugins/` |
-| Writes the worker allowlist | `<config dir>/orchestrator-tree/models.json` |
-| Records what it added | `<config dir>/orchestrator-tree/manifest.json` |
+| Writes the worker allowlist | `<config dir>/swarm-delegation/models.json` |
+| Records what it added | `<config dir>/swarm-delegation/manifest.json` |
 
 Safety:
 
@@ -71,7 +71,7 @@ The `opencode` CLI normally talks to a background service that was started with 
 OPENCODE_CONFIG_DIR=/path/to/dir opencode debug agents --standalone
 ```
 
-## The worker allowlist: `orchestrator-tree/models.json`
+## The worker allowlist: `swarm-delegation/models.json`
 
 ```json
 {

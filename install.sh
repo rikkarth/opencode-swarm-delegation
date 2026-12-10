@@ -10,7 +10,7 @@ usage() {
 Usage: ./install.sh [options]
 
   --dry-run                  Show the diff and the file plan; write nothing.
-  --uninstall                Remove what this installer added (tracked in orchestrator-tree/manifest.json).
+  --uninstall                Remove what this installer added (tracked in swarm-delegation/manifest.json).
   --force                    Overwrite an existing agent main/orchestrator or edited plugin (backups are kept).
   --config-dir DIR           Config dir. Default: $OPENCODE_CONFIG_DIR, else ${XDG_CONFIG_HOME:-~/.config}/opencode.
   --models SPEC              Worker model list: "prov/model#low,high=use text;prov2/model2#low".
@@ -96,7 +96,7 @@ args=(install --cfg "$cfg_dir" --src "$ROOT")
 [ "$have_orch" -eq 1 ] && args+=(--orchestrator-model "$orch_model")
 
 # Interactive picker needs the model list; only fetch it when nothing else supplies models.
-if [ -z "$models" ] && [ -z "$models_file" ] && [ ! -f "$cfg_dir/orchestrator-tree/models.json" ]; then
+if [ -z "$models" ] && [ -z "$models_file" ] && [ ! -f "$cfg_dir/swarm-delegation/models.json" ]; then
   if command -v opencode > /dev/null 2>&1; then
     OPENCODE_CONFIG_DIR="$cfg_dir" opencode models > "$scratch/models.txt" 2> /dev/null || : > "$scratch/models.txt"
   else
@@ -110,6 +110,6 @@ python3 -I "$ROOT/lib/install.py" "${args[@]}" ${py_flags[@]+"${py_flags[@]}"} |
 if [ "$status" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
   echo
   echo "Use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode   (or restart opencode if this is your normal config dir)"
-  echo "Edit the worker model list any time: $cfg_dir/orchestrator-tree/models.json (no restart; the prompt menu in opencode.json is not regenerated, re-run install.sh --models-file to refresh it)."
+  echo "Edit the worker model list any time: $cfg_dir/swarm-delegation/models.json (no restart; the prompt menu in opencode.json is not regenerated, re-run install.sh --models-file to refresh it)."
 fi
 exit "$status"

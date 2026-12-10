@@ -59,7 +59,7 @@ describe("model-allowlist", () => {
 
   test("check() reads the default file path from OPENCODE_CONFIG_DIR on each call", () => {
     const path = writeModels({ models: { "a/b": { efforts: ["low"] } } })
-    const dir = path.replace(/\/orchestrator-tree\/models\.json$/, "")
+    const dir = path.replace(/\/swarm-delegation\/models\.json$/, "")
     expect(modelsPath({ OPENCODE_CONFIG_DIR: dir })).toBe(path)
     const old = process.env.OPENCODE_CONFIG_DIR
     process.env.OPENCODE_CONFIG_DIR = dir
@@ -73,8 +73,8 @@ describe("model-allowlist", () => {
   })
 
   test("a missing file gives a clear error with its path", () => {
-    expect(() => loadAllowlist("/nonexistent-dir/orchestrator-tree/models.json")).toThrow(
-      /not found: \/nonexistent-dir\/orchestrator-tree\/models\.json/,
+    expect(() => loadAllowlist("/nonexistent-dir/swarm-delegation/models.json")).toThrow(
+      /not found: \/nonexistent-dir\/swarm-delegation\/models\.json/,
     )
   })
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to <config dir>/orchestrator-tree/models.json (install.sh does this for you). Keys starting with _ are ignored.",
+  "_comment": "Copy to <config dir>/swarm-delegation/models.json (install.sh does this for you). Keys starting with _ are ignored.",
   "models": {
     "provider-a/cheap-model": {
       "efforts": ["low", "high"],

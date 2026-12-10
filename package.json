@@ -1,5 +1,5 @@
 {
-  "name": "opencode-orchestrator-tree",
+  "name": "opencode-swarm-delegation",
   "version": "0.1.0",
   "private": true,
   "description": "OpenCode main -> orchestrator -> workers agent system: agents, plugins and an installer.",

@@ -6,8 +6,8 @@ import { join } from "node:path"
 /** Writes a models.json in a fresh temp dir and returns the file path. */
 export const writeModels = (content: unknown): string => {
   const dir = mkdtempSync(join(tmpdir(), "oct-models-"))
-  mkdirSync(join(dir, "orchestrator-tree"))
-  const path = join(dir, "orchestrator-tree", "models.json")
+  mkdirSync(join(dir, "swarm-delegation"))
+  const path = join(dir, "swarm-delegation", "models.json")
   writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content))
   return path
 }
