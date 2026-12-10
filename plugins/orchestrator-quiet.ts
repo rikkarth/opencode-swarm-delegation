@@ -147,7 +147,12 @@ const OrchestratorQuietPlugin = {
         .map((b: any) => b.childSessionID)
       if (!sessionID) return
       // No workers left: the session goes idle and its normal report carries any ACTION.
-      if (workers.length === 0) return
+      // Drop its fast-path set so the global map does not grow for ever. Dedupe stays correct:
+      // MAIN's transcript and the deterministic message id are the record, not this set.
+      if (workers.length === 0) {
+        state.delivered.delete(sessionID)
+        return
+      }
       const session = await ctx.session.get({ sessionID }).catch(() => undefined)
       if (!AGENTS.has(session?.agent)) return
 

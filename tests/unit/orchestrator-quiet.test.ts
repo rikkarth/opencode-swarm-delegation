@@ -98,3 +98,24 @@ describe("orchestrator-quiet", () => {
     expect(mod.actionLines("done.\n1. **ACTION: a**\n> `ACTION: b`\nnot ACTION: c")).toEqual(["ACTION: a**", "ACTION: b`"])
   })
 })
+
+describe("orchestrator-quiet: delivered map", () => {
+  const delivered = () => (globalThis as any)[STATE].delivered as Map<string, Set<string>>
+
+  test("a session going idle with no workers is dropped from the global map", async () => {
+    const fake = fakeQuietCtx({ assistantTexts: ["ACTION: approve"] })
+    await run(await load("prune"), fake)
+    expect(delivered().has("child")).toBe(true)
+    await fake.hooks["experimental.idle"]({ sessionID: "child", background: [] })
+    expect(delivered().has("child")).toBe(false)
+  })
+
+  test("pruning does not cause a re-send: MAIN's transcript and the id still dedupe", async () => {
+    const fake = fakeQuietCtx({ assistantTexts: ["ACTION: approve"] })
+    const plugin = await load("prune-dedupe")
+    await run(plugin, fake)
+    await fake.hooks["experimental.idle"]({ sessionID: "child", background: [] })
+    await fake.hooks["experimental.idle"](fake.event) // workers again, set was pruned
+    expect(fake.sent).toHaveLength(1)
+  })
+})
