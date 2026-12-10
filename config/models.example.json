@@ -15,5 +15,7 @@
     }
   },
   "_require_model_for": "Agents that must name a model (and an effort, if the model lists any) on every worker call. Other agents may omit the model.",
-  "require_model_for": ["orchestrator"]
+  "require_model_for": ["orchestrator"],
+  "_quiet_max_wait_minutes": "Longest time orchestrator-quiet holds an orchestrator for its workers. Optional, a positive number, default 30. On timeout the orchestrator goes idle and a warning is logged.",
+  "quiet_max_wait_minutes": 30
 }
