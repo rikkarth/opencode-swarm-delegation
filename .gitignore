@@ -1,4 +1,10 @@
 node_modules/
-*.bak-*
+*.log
 .DS_Store
+*.bak*
 __pycache__/
+# test artifacts
+tests/live/artifacts/
+tests/live/out/
+tests/**/tmp/
+coverage/

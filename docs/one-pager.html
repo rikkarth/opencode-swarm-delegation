@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1600">
+<title>opencode-swarm-delegation</title>
+<style>
+  :root{
+    --bg:#E6ECEF;
+    --panel:#F8FAFB;
+    --ink:#112230;
+    --mute:#51636F;
+    --line:#A9B8C2;
+    --down:#0B7F75;
+    --up:#B85C00;
+    --bad:#B3261E;
+    --good:#1B7A3E;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+    --sans:"Avenir Next","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,"SF Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{background:var(--bg);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:var(--sans);color:var(--ink);font-size:12px;line-height:1.35}
+  .page{width:1600px;margin:0 auto;padding:22px 24px 22px;display:flex;flex-direction:column;gap:10px}
+
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+  h1{font-family:var(--serif);font-size:34px;font-weight:700;letter-spacing:-.01em;line-height:1}
+  .sub{margin-top:6px;color:var(--mute);font-size:13px}
+  .legend{display:flex;gap:22px;align-items:center;font-size:12px;color:var(--mute)}
+  .legend span{display:flex;align-items:center;gap:8px}
+  .legend svg{display:block}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px 14px;min-width:0}
+  .panel h2{font-family:var(--serif);font-size:16px;font-weight:700;margin-bottom:8px;padding-left:9px;border-left:4px solid var(--ink);line-height:1.1}
+  .panel h2 small{font-family:var(--sans);font-weight:400;font-size:11.5px;color:var(--mute);margin-left:8px}
+
+  .rowA{display:grid;grid-template-columns:1060px 1fr;gap:12px}
+  .rowB{display:grid;grid-template-columns:700px 1fr;gap:12px;align-items:stretch}
+  .rowD{display:block}
+  .colB{display:flex;flex-direction:column;gap:12px;min-width:0}
+  .colB>.panel:last-child{flex:1}
+  svg text{font-family:var(--sans)}
+  .t-serif{font-family:var(--serif)!important}
+  .t-mono{font-family:var(--mono)!important}
+
+  /* allowlist */
+  .al{display:flex;flex-direction:column}
+  .al .row{display:grid;grid-template-columns:214px 250px 1fr;gap:10px;align-items:center;padding:4px 0;border-top:1px solid #D3DCE2}
+  .al .row:first-of-type{border-top:0}
+  .ref{font-family:var(--mono);font-size:11px;font-weight:700}
+  .nm{color:var(--mute);font-size:11.5px}
+  .chips{display:grid;grid-template-columns:repeat(5,46px);gap:0}
+  .chip{font-family:var(--mono);font-size:10.5px;text-align:center;padding:1px 0;margin-right:3px;border:1px solid #8FA0AC;border-radius:999px;color:var(--mute);background:#fff}
+  .chip.none{border:1px dashed #CBD5DB;background:transparent;color:#B7C3CB}
+  .chip.rec{background:var(--ink);border-color:var(--ink);color:#fff;font-weight:700}
+  .chip.alt{border:1.5px dashed var(--down);color:var(--down);font-weight:700}
+  .use{font-size:11.5px;line-height:1.3}
+  .hd{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .hd h2{white-space:nowrap}
+  .key{font-size:11px;color:var(--mute);display:flex;gap:12px;align-items:center;margin:0 0 2px;white-space:nowrap}
+  .key .chip{margin:0;width:42px;display:inline-block}
+  .rej{margin-top:6px;background:#F8E9E7;border:1px solid #E5B9B4;border-radius:6px;padding:8px 10px}
+  .rej b{font-family:var(--serif);font-size:13px;color:var(--bad)}
+  .rej ul{list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:3px 14px;margin-top:5px}
+  .rej li{white-space:nowrap;font-size:11px;color:#6B1F19;display:flex;gap:6px;align-items:baseline}
+  .rej code{font-family:var(--mono);font-size:10.5px;text-decoration:line-through;text-decoration-color:var(--bad);color:var(--ink)}
+  .rej em{font-style:normal;color:var(--bad);font-size:10.5px}
+
+  /* plugins */
+  .plug{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .card{border:1px solid var(--line);border-radius:6px;background:#fff;padding:10px 12px;display:flex;flex-direction:column;align-items:flex-start}
+  .card .f{font-family:var(--mono);font-size:13px;font-weight:700}
+  .card .hook{display:inline-block;margin:6px 0 5px;font-family:var(--mono);font-size:10px;padding:1px 7px;white-space:nowrap;border-radius:999px;background:var(--ink);color:#fff}
+  .card p{font-size:12px;line-height:1.35}
+  .card.q{border-left:4px solid var(--up)}
+  .card.m{border-left:4px solid var(--down)}
+  .card.c{border-left:4px solid var(--ink)}
+  .note{font-size:11px;color:var(--mute);margin-top:6px}
+  .flow{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px;font-size:10.5px}
+  .flow i{font-style:normal;font-family:var(--mono);padding:1px 7px;border-radius:999px;border:1px solid var(--up);color:#7A3D00;background:#FFF7EC}
+  .flow b{color:var(--mute)}
+
+  /* where it lives */
+  .where dl{display:grid;grid-template-columns:62px 1fr 62px 1fr;gap:6px 10px;font-size:11px}
+  .where dt{color:var(--mute);font-size:11.5px;padding-top:1px}
+  .where dd{font-family:var(--mono);font-size:10.5px;line-height:1.5;overflow-wrap:anywhere}
+  .warn{display:inline-block;font-family:var(--sans);font-size:10.5px;background:#E2F2E8;color:#14532D;border:1px solid #9CCBAE;border-radius:999px;padding:0 8px;margin-top:3px}
+  .cites{font-family:var(--mono);font-size:10.5px;line-height:1.45;display:grid;grid-template-columns:max-content 1fr max-content 1fr max-content 1fr;gap:0 12px}
+  .cites span:nth-child(odd){font-weight:700}
+  .cites span:nth-child(even){font-family:var(--sans);font-size:11px;color:var(--mute)}
+  .lim ul{list-style:none;column-count:2;column-gap:22px}
+  .lim li{break-inside:avoid;margin-bottom:6px}
+  .lim li{font-size:12px;padding-left:16px;position:relative;line-height:1.35}
+  .lim li::before{content:"";position:absolute;left:2px;top:.5em;width:7px;height:7px;border-radius:50%;background:var(--ink)}
+  .lim li.soft::before{background:transparent;border:1.5px solid var(--ink)}
+  code{font-family:var(--mono);font-size:.92em}
+
+  /* tests */
+  .tests{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .tt{border:1px solid #9CCBAE;border-left:4px solid var(--good);background:#fff;border-radius:6px;padding:4px 7px;min-height:44px;position:relative}
+  .tt .n{font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--good)}
+  .tt .l{font-size:11.5px;font-weight:600;line-height:1.2}
+  .tt .h{font-family:var(--mono);font-size:9.5px;color:#7A3D00;line-height:1.25}
+  .tt.fix{border-color:#E7BF93;border-left-color:var(--up);background:#FFF7EC}
+  .tt.fix .n{color:var(--up)}
+  .tt.sum{grid-column:span 2;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
+  .tt.sum .l{font-family:var(--serif);font-size:18px;font-weight:700}
+  .tt.sum .h{font-family:var(--sans);font-size:10.5px;color:var(--mute)}
+  .tt a{color:var(--ink);font-family:var(--mono);font-size:10px}
+
+  @page{size:A4 landscape;margin:0}
+  @media print{
+    html,body{background:var(--bg)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .page{zoom:.58;margin:0 auto}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <div>
+    <h1>opencode-swarm-delegation</h1>
+    <div class="sub">OpenCode v2.4.5</div>
+  </div>
+  <div class="legend">
+    <span><svg width="46" height="10"><defs><marker id="lg1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#0B7F75"/></marker><marker id="lg2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#B85C00"/></marker></defs><line x1="2" y1="5" x2="40" y2="5" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#lg1)"/></svg>down: task, context, follow-ups</span>
+    <span><svg width="46" height="10"><line x1="2" y1="5" x2="40" y2="5" stroke="#B85C00" stroke-width="2.5" marker-end="url(#lg2)"/></svg>up: last reply text only</span>
+  </div>
+</header>
+
+<div class="rowA">
+  <!-- 1. TREE -->
+  <section class="panel">
+    <h2>Three levels, one quiet middle</h2>
+    <svg viewBox="0 50 1090 374" width="100%" role="img" aria-label="Tree: you, main, orchestrator, workers">
+      <defs>
+        <marker id="aD" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0L8,4L0,8z" fill="#0B7F75"/></marker>
+        <marker id="aU" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0L8,4L0,8z" fill="#B85C00"/></marker>
+        <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <rect width="9" height="9" fill="#E3EAEE"/><line x1="0" y1="0" x2="0" y2="9" stroke="#C5D1D8" stroke-width="3"/>
+        </pattern>
+      </defs>
+
+      <!-- depth labels -->
+      <g font-size="11.5" fill="#51636F" text-anchor="middle">
+        <text x="301" y="58">depth 0</text>
+        <text x="993" y="58">depth 2</text>
+      </g>
+      <line x1="301" y1="66" x2="301" y2="106" stroke="#A9B8C2" stroke-dasharray="3 3"/>
+      <line x1="993" y1="66" x2="993" y2="106" stroke="#A9B8C2" stroke-dasharray="3 3"/>
+
+      <!-- noise band -->
+      <rect x="522" y="96" width="248" height="266" rx="12" fill="url(#hatch)" stroke="#112230" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <rect x="560" y="66" width="172" height="26" rx="13" fill="#B85C00"/>
+      <text x="646" y="84" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">noise stays here</text>
+
+      <!-- USER -->
+      <rect x="0" y="180" width="96" height="100" rx="8" fill="#fff" stroke="#112230" stroke-width="1.5"/>
+      <circle cx="48" cy="212" r="12" fill="none" stroke="#112230" stroke-width="2"/>
+      <path d="M26,252 Q26,234 48,234 Q70,234 70,252" fill="none" stroke="#112230" stroke-width="2"/>
+      <text x="48" y="272" text-anchor="middle" font-size="13" font-weight="700">You</text>
+
+      <!-- user <-> main -->
+      <line x1="100" y1="215" x2="202" y2="215" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#aD)"/>
+      <text x="151" y="207" text-anchor="middle" font-size="11" fill="#0B7F75">you ask</text>
+      <line x1="202" y1="250" x2="100" y2="250" stroke="#B85C00" stroke-width="2.5" marker-end="url(#aU)"/>
+      <text x="151" y="268" text-anchor="middle" font-size="11" fill="#B85C00">3 messages</text>
+
+      <!-- MAIN -->
+      <rect x="206" y="110" width="190" height="240" rx="8" fill="#fff" stroke="#112230" stroke-width="1.5"/>
+      <text x="222" y="140" font-size="22" font-weight="700" class="t-serif">main</text>
+      <text x="222" y="159" font-size="11.5" fill="#51636F">primary agent, default_agent</text>
+      <rect x="222" y="172" width="150" height="22" rx="11" fill="none" stroke="#112230" stroke-dasharray="4 3"/>
+      <text x="297" y="187" text-anchor="middle" font-size="11.5" font-weight="700">your pinned model</text>
+      <text x="222" y="212" font-size="11.5" fill="#51636F">model set in agent config</text>
+      <text x="222" y="228" font-size="11.5" fill="#51636F">answers pure questions itself</text>
+      <line x1="222" y1="244" x2="380" y2="244" stroke="#D3DCE2"/>
+      <text x="222" y="262" font-size="11" fill="#51636F">permissions</text>
+      <g font-size="10" class="t-mono">
+        <text x="222" y="280">subagent *</text><text x="386" y="280" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
+        <text x="222" y="297">subagent orchestrator</text><text x="386" y="297" text-anchor="end" fill="#1B7A3E" font-weight="700">allow</text>
+      </g>
+      <text x="222" y="322" font-size="11.5" font-weight="700">every task, even small, goes</text>
+      <text x="222" y="337" font-size="11.5" font-weight="700">to an orchestrator</text>
+
+      <!-- main <-> orch -->
+      <g font-size="11" fill="#0B7F75">
+        <text x="461" y="118" text-anchor="middle">task + full context</text>
+        <text x="461" y="134" text-anchor="middle">sessionID follow-ups</text>
+        <text x="461" y="150" text-anchor="middle">ACTION answers</text>
+      </g>
+      <line x1="400" y1="165" x2="532" y2="165" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#aD)"/>
+      <line x1="532" y1="262" x2="400" y2="262" stroke="#B85C00" stroke-width="2.5" marker-end="url(#aU)"/>
+      <g font-size="11" fill="#B85C00">
+        <text x="461" y="280" text-anchor="middle">last reply text</text>
+        <text x="461" y="296" text-anchor="middle">&lt;background-result&gt;</text>
+      </g>
+
+      <!-- ORCHESTRATOR -->
+      <rect x="536" y="110" width="220" height="240" rx="8" fill="#112230"/>
+      <text x="552" y="140" font-size="22" font-weight="700" fill="#fff" class="t-serif">orchestrator</text>
+      <text x="552" y="159" font-size="11.5" fill="#B6C6D0">subagent, delegates only</text>
+      <rect x="552" y="172" width="188" height="22" rx="11" fill="#fff"/>
+      <text x="646" y="187" text-anchor="middle" font-size="11.5" font-weight="700" fill="#112230">your pinned model</text>
+      <text x="552" y="211" font-size="11" fill="#B6C6D0">one worker per unit, in parallel</text>
+      <text x="552" y="226" font-size="11" fill="#B6C6D0">verifies outputs before reporting</text>
+      <line x1="552" y1="236" x2="740" y2="236" stroke="#3A5063"/>
+      <text x="552" y="251" font-size="11" fill="#B6C6D0">permissions</text>
+      <g font-size="10.5" class="t-mono" fill="#fff">
+        <text x="552" y="266">question *</text><text x="700" y="266" fill="#FF9A92" font-weight="700">deny</text>
+        <text x="552" y="280">subagent *</text><text x="700" y="280" fill="#FF9A92" font-weight="700">deny</text>
+        <text x="552" y="294">subagent general</text><text x="700" y="294" fill="#7FE0A2" font-weight="700">allow</text>
+        <text x="552" y="308">subagent explore</text><text x="700" y="308" fill="#7FE0A2" font-weight="700">allow</text>
+        <text x="552" y="322">edit *</text><text x="700" y="322" fill="#FF9A92" font-weight="700">deny</text>
+        <text x="552" y="336">shell *</text><text x="700" y="336" fill="#FF9A92" font-weight="700">deny</text>
+      </g>
+
+      <!-- orch <-> workers -->
+      <g font-size="11" fill="#0B7F75" text-anchor="middle">
+        <text x="827" y="143" font-size="10.5">task + model#effort</text>
+        <text x="827" y="263" font-size="10.5">task + model#effort</text>
+        <text x="831" y="168">follow-ups: same</text>
+        <text x="831" y="181">worker sessionID</text>
+        <text x="831" y="288">follow-ups: same</text>
+        <text x="831" y="301">worker sessionID</text>
+      </g>
+      <line x1="758" y1="150" x2="892" y2="150" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#aD)"/>
+      <line x1="892" y1="195" x2="758" y2="195" stroke="#B85C00" stroke-width="2.5" marker-end="url(#aU)"/>
+      <line x1="758" y1="270" x2="892" y2="270" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#aD)"/>
+      <line x1="892" y1="315" x2="758" y2="315" stroke="#B85C00" stroke-width="2.5" marker-end="url(#aU)"/>
+      <g font-size="11" fill="#B85C00" text-anchor="middle">
+        <text x="831" y="212">last reply text</text>
+        <text x="831" y="332">last reply text</text>
+      </g>
+
+      <!-- WORKERS -->
+      <rect x="896" y="110" width="194" height="110" rx="8" fill="#fff" stroke="#112230" stroke-width="1.5"/>
+      <text x="912" y="138" font-size="19" font-weight="700" class="t-serif">general</text>
+      <text x="912" y="157" font-size="11.5" fill="#51636F">builds, multi-step work</text>
+      <rect x="912" y="174" width="162" height="22" rx="11" fill="#E3EAEE"/>
+      <text x="993" y="189" text-anchor="middle" font-size="10.5" class="t-mono">model#effort per call</text>
+      <rect x="896" y="240" width="194" height="110" rx="8" fill="#fff" stroke="#112230" stroke-width="1.5"/>
+      <text x="912" y="268" font-size="19" font-weight="700" class="t-serif">explore</text>
+      <text x="912" y="287" font-size="11.5" fill="#51636F">read-only search</text>
+      <rect x="912" y="304" width="162" height="22" rx="11" fill="#E3EAEE"/>
+      <text x="993" y="319" text-anchor="middle" font-size="10.5" class="t-mono">model#effort per call</text>
+      <text x="993" y="368" text-anchor="middle" font-size="11.5" fill="#51636F">workers cannot spawn further</text>
+
+      <!-- depth bracket -->
+      <path d="M206,388 V398 H1090 V388" fill="none" stroke="#112230" stroke-width="1.5"/>
+      <text x="648" y="418" text-anchor="middle" font-size="12" class="t-mono" font-weight="700">experimental.subagent_depth: 2</text>
+    </svg>
+  </section>
+
+  <!-- 2. TIMELINE -->
+  <section class="panel">
+    <h2>What you see, in order</h2>
+    <svg viewBox="0 0 440 372" width="100%" role="img" aria-label="Message timeline">
+      <defs>
+        <marker id="tU" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0L8,4L0,8z" fill="#B85C00"/></marker>
+      </defs>
+      <!-- lane heads -->
+      <text x="48" y="16" font-size="12" font-weight="700">shown to you (main)</text>
+      <text x="266" y="16" font-size="12" font-weight="700" fill="#B85C00">held back (orchestrator)</text>
+      <!-- spine -->
+      <line x1="22" y1="30" x2="22" y2="356" stroke="#A9B8C2" stroke-width="2"/>
+      <line x1="22" y1="104" x2="22" y2="282" stroke="#0B7F75" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="22" cy="52" r="7" fill="#112230"/>
+      <circle cx="22" cy="150" r="7" fill="#112230"/>
+      <circle cx="22" cy="322" r="7" fill="#112230"/>
+
+      <!-- bubble 1 -->
+      <rect x="40" y="30" width="190" height="46" rx="10" fill="#fff" stroke="#112230" stroke-width="1.5"/>
+      <text x="54" y="51" font-size="15" font-weight="700">One short ack</text>
+      <text x="54" y="67" font-size="11" fill="#51636F">e.g. "On it.", "Checking."</text>
+
+      <!-- bubble 2 -->
+      <rect x="40" y="118" width="190" height="66" rx="10" fill="#fff" stroke="#B85C00" stroke-width="2"/>
+      <text x="54" y="139" font-size="15" font-weight="700" fill="#B85C00">ACTION</text>
+      <text x="54" y="157" font-size="11" fill="#112230">sent at once, even mid-run</text>
+      <text x="54" y="172" font-size="11" fill="#112230">bare, numbered, no status</text>
+
+      <!-- workers running label -->
+      <text x="40" y="214" font-size="11.5" fill="#0B7F75" font-weight="700">workers running</text>
+      <text x="40" y="230" font-size="11" fill="#51636F">main is not woken up</text>
+
+      <!-- held box -->
+      <rect x="262" y="100" width="174" height="150" rx="8" fill="#FFF7EC" stroke="#B85C00" stroke-width="1.5" stroke-dasharray="6 4"/>
+      <g font-size="11" class="t-mono" fill="#51636F">
+        <text x="272" y="122" text-decoration="line-through">PROGRESS: 2 running</text>
+        <text x="272" y="140" text-decoration="line-through">PROGRESS: 1 running</text>
+        <text x="272" y="158" text-decoration="line-through">PROGRESS: done soon</text>
+      </g>
+      <line x1="272" y1="170" x2="426" y2="170" stroke="#E7BF93"/>
+      <text x="272" y="188" font-size="11.5" font-weight="700" class="t-mono">orchestrator-quiet</text>
+      <text x="272" y="205" font-size="11" fill="#112230">keeps the orchestrator</text>
+      <text x="272" y="220" font-size="11" fill="#112230">from going idle while its</text>
+      <text x="272" y="235" font-size="11" fill="#112230">workers run</text>
+      <!-- blocked arrow -->
+      <path d="M261,150 H240" stroke="#B85C00" stroke-width="2.5" fill="none" stroke-dasharray="3 3"/>
+      <line x1="236" y1="138" x2="236" y2="162" stroke="#B85C00" stroke-width="3.5" stroke-linecap="round"/>
+
+      <!-- bubble 3 -->
+      <rect x="40" y="290" width="190" height="66" rx="10" fill="#fff" stroke="#112230" stroke-width="2.5"/>
+      <text x="54" y="311" font-size="15" font-weight="700">Final result</text>
+      <text x="54" y="329" font-size="11" fill="#112230">one concise report.</text>
+      <text x="54" y="344" font-size="11" fill="#112230">no ACTION repeated.</text>
+
+      <!-- plain note -->
+      <g>
+        <rect x="262" y="276" width="174" height="80" rx="8" fill="none" stroke="#A9B8C2"/>
+        <text x="272" y="296" font-size="11.5" font-weight="700">Checked in live runs</text>
+        <text x="272" y="313" font-size="11" fill="#51636F">main sent one short ack, maybe</text>
+        <text x="272" y="328" font-size="11" fill="#51636F">an ACTION, then the result.</text>
+        <text x="272" y="344" font-size="11" fill="#51636F">One report up per plain run.</text>
+      </g>
+    </svg>
+  </section>
+</div>
+
+<div class="rowB">
+<div class="colB">
+  <!-- 3. ALLOWLIST -->
+  <section class="panel">
+    <div class="hd"><h2>Model allowlist <small>your allowed models, example shown</small></h2>
+    <div class="key">
+      <span><span class="chip rec">low</span> recommended</span>
+      <span><span class="chip alt">high</span> if tricky</span>
+      <span><span class="chip none">max</span> not allowed</span>
+    </div></div>
+    <div class="al">
+      <div class="row">
+        <div><div class="ref">provider-a/small-model</div><div class="nm">cheap and fast</div></div>
+        <div class="chips"><span class="chip rec">low</span><span class="chip">medium</span><span class="chip">high</span><span class="chip none">xhigh</span><span class="chip none">max</span></div>
+        <div class="use">Search, reads, summaries, simple edits</div>
+      </div>
+      <div class="row">
+        <div><div class="ref">provider-b/flash-model</div><div class="nm">cheap, fewer efforts</div></div>
+        <div class="chips"><span class="chip rec">low</span><span class="chip none">medium</span><span class="chip">high</span><span class="chip none">xhigh</span><span class="chip none">max</span></div>
+        <div class="use">Same jobs as the small model</div>
+      </div>
+      <div class="row">
+        <div><div class="ref">provider-a/mid-model</div><div class="nm">balanced</div></div>
+        <div class="chips"><span class="chip">low</span><span class="chip rec">medium</span><span class="chip alt">high</span><span class="chip">xhigh</span><span class="chip">max</span></div>
+        <div class="use">Normal coding, multi-step work</div>
+      </div>
+      <div class="row">
+        <div><div class="ref">provider-a/big-model</div><div class="nm">strongest</div></div>
+        <div class="chips"><span class="chip none">low</span><span class="chip">medium</span><span class="chip rec">high</span><span class="chip">xhigh</span><span class="chip none">max</span></div>
+        <div class="use">Hard debugging, design, or after a cheaper worker failed</div>
+      </div>
+    </div>
+    <div class="note">Example only. Your allowed models and efforts go in models.json.</div>
+    <div class="rej">
+      <b>Rejected calls (all tested)</b>
+      <ul>
+        <li><code>(no model)</code><em>orchestrator must set one</em></li>
+        <li><code>provider-a/small-model</code><em>no effort</em></li>
+        <li><code>other-provider/unlisted#high</code><em>not on the list</em></li>
+        <li><code>provider-b/flash-model#medium</code><em>effort not allowed</em></li>
+        <li><code>provider-a/older-model</code><em>not on the list</em></li>
+        <li><code style="text-decoration:none">provider-a/small-model#low</code><em style="color:var(--good)">accepted</em></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 6. TESTS -->
+  <section class="panel">
+    <h2>Tests <small>13 of 13 pass, 6 needed a fix first</small></h2>
+    <div class="tests">
+      <div class="tt fix"><div class="n">1</div><div class="l">Happy path, 3 units</div></div>
+      <div class="tt fix"><div class="n">2</div><div class="l">ACTION mid-run</div></div>
+      <div class="tt fix"><div class="n">3</div><div class="l">Two ACTIONs</div></div>
+      <div class="tt"><div class="n">4</div><div class="l">Answer to ACTION</div></div>
+      <div class="tt"><div class="n">5</div><div class="l">Worker fails</div></div>
+      <div class="tt"><div class="n">6</div><div class="l">Forbidden model</div></div>
+      <div class="tt"><div class="n">7</div><div class="l">Trivial question</div></div>
+      <div class="tt fix"><div class="n">8</div><div class="l">Related vs unrelated</div></div>
+      <div class="tt fix"><div class="n">9</div><div class="l">Interrupt</div></div>
+      <div class="tt"><div class="n">10</div><div class="l">Worker spawns agent</div></div>
+      <div class="tt"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
+      <div class="tt"><div class="n">12</div><div class="l">Build spawns general</div></div>
+      <div class="tt fix"><div class="n">13</div><div class="l">Reload dedupe</div></div>
+      <div class="tt sum"><div class="l">13/13 pass</div><div class="h">Amber: failed first, then fixed. Details are in the README.</div></div>
+    </div>
+  </section>
+
+</div>
+<div class="colB">
+  <!-- 4. PLUGINS -->
+  <section class="panel">
+    <h2>Three plugins <small>enforce what prompts cannot</small></h2>
+    <div class="plug">
+      <div class="card m">
+        <div class="f">model-allowlist.ts</div>
+        <span class="hook">tool execute.before</span>
+        <p>Fails a worker call when the model or effort is not allowed. The error lists the allowed refs. The orchestrator must set both on every call.</p>
+        <div class="note">main to orchestrator may omit the model.</div>
+      </div>
+      <div class="card q">
+        <div class="f">orchestrator-quiet.ts</div>
+        <span class="hook">session experimental.idle</span>
+        <p>Holds the orchestrator while its workers run, so progress never wakes main. Sends each new ACTION to main at once.</p>
+        <div class="flow"><i>main transcript</i><b>+</b><i>fixed synthetic ID</i><b>= once, even after reload or restart</b></div>
+      </div>
+      <div class="card c">
+        <div class="f">subagent-cascade.ts</div>
+        <span class="hook">event session.execution.interrupted</span>
+        <p>A user interrupt stops the session's descendants, recursively. Then it interrupts the session once more, so cancelled reports do not restart it.</p>
+        <div class="note">Only for reason "user".</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. WHERE -->
+  <section class="panel where">
+    <h2>Where it lives</h2>
+    <dl>
+      <dt>config</dt>
+      <dd>~/.config/opencode/opencode.json</dd>
+      <dt>keys</dt>
+      <dd>default_agent: main<br>agents.main, agents.orchestrator<br>experimental.subagent_depth: 2</dd>
+      <dt>plugins</dt>
+      <dd>~/.config/opencode/plugins/<br>model-allowlist.ts, orchestrator-quiet.ts, subagent-cascade.ts</dd>
+      <dt>models</dt>
+      <dd>~/.config/opencode/swarm-delegation/models.json<br>your allowed models and efforts</dd>
+    </dl>
+  </section>
+  <!-- 7. LIMITS -->
+  <section class="panel lim">
+    <h2>Limits</h2>
+    <ul>
+      <li><b>Idle main: interrupt does not reach the tree</b> (session/execution.ts:109-117). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
+      <li><b>Browser tools</b> come from the attached desktop app. Subagents get them too, only while it is attached. Absent in headless <code>opencode run</code>.</li>
+      <li><b>Mostly prompt-driven.</b> main's silence, one short ack (e.g. "On it.", "Checking."), model choice and ACTION first are asked for, not enforced.</li>
+      <li class="soft">Restart dedupe: unit tests only. A plugin reload was tested live.</li>
+      <li class="soft"><code>subagent_depth</code> is an experimental key.</li>
+      <li class="soft">Codemode <code>agent()</code> skips the allowlist (flag off).</li>
+      <li class="soft">Automations deny subagents (automation.ts:296).</li>
+    </ul>
+  </section>
+</div>
+</div>
+
+<div class="rowD">
+  <!-- 8. CITATIONS -->
+  <section class="panel">
+    <h2>Source citations <small>OpenCode v2.4.5, paths under packages/core/src/ unless shown</small></h2>
+    <div class="cites">
+      <span>session/subagent-depth.ts:14</span><span>limit = subagent_depth ?? 1</span>
+      <span>session/execution/subagent-report.ts:66,72</span><span>report = child's last text</span>
+      <span>tool/plugin/subagent.ts:37</span><span>model input "providerID/modelID#variant"</span>
+      <span>session/subagent-completion.ts:10,66</span><span>no-text string, deliver to parent and wake</span>
+      <span>tool/plugin/subagent.ts:96</span><span>depth limit error</span>
+      <span>session/runner/llm.ts:200</span><span>experimental.idle hook</span>
+      <span>tool/plugin/subagent.ts:142</span><span>model = override, else agent, else parent</span>
+      <span>packages/plugin/src/effect/tool.ts:57</span><span>only execute.before may reject a call</span>
+      <span>permission/policy.ts:111</span><span>last matching rule wins, no model check</span>
+      <span>automation.ts:296</span><span>unattended runs: subagent * deny</span>
+      <span>session/execution.ts:109-117</span><span>idle session: interrupt returns early</span>
+      <span>plugin.ts:141-165</span><span>reload: old scope closed, module state lost</span>
+      <span>session/inbox.ts:178-199</span><span>same synthetic ID is admitted once</span>
+          </div>
+  </section>
+</div>
+
+</div>
+</body>
+</html>
