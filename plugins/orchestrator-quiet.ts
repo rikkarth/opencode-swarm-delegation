@@ -196,8 +196,8 @@ const OrchestratorQuietPlugin = {
       clearTimeout(timer)
       if (first === timedOut) {
         console.warn(
-          `[${SOURCE}] session ${sessionID}: no worker finished within ${Math.round(limit / 60_000)} min; releasing it to go idle. ` +
-            `Raise "quiet_max_wait_minutes" in models.json for longer workers.`,
+          `[${SOURCE}] session ${sessionID}: no worker finished in ${Math.round(limit / 60_000)} min. The plugin lets the session go idle. ` +
+            `For longer workers, increase "quiet_max_wait_minutes" in models.json.`,
         )
       }
     })

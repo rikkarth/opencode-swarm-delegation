@@ -23,7 +23,7 @@ describe("model-allowlist", () => {
   })
 
   test("orchestrator without an effort is blocked when the model lists efforts", () => {
-    expect(() => check("orchestrator", { model: "p/cheap" }, list)).toThrow(/needs an effort/)
+    expect(() => check("orchestrator", { model: "p/cheap" }, list)).toThrow(/must have an effort/)
   })
 
   test("a model that is not listed is blocked, and the error shows the menu", () => {
@@ -37,7 +37,7 @@ describe("model-allowlist", () => {
   })
 
   test("a malformed model is blocked", () => {
-    expect(() => check("orchestrator", { model: "p/cheap#low#high" }, list)).toThrow(/Malformed/)
+    expect(() => check("orchestrator", { model: "p/cheap#low#high" }, list)).toThrow(/is not correct/)
   })
 
   test("a non-orchestrator agent may omit the model or the effort", () => {
@@ -62,7 +62,7 @@ describe("model-allowlist", () => {
 
   test("a call with no agent id is treated as restricted when require_model_for is non-empty", () => {
     expect(() => check("", {}, list)).toThrow(/must set "model"/)
-    expect(() => check("", { model: "p/cheap" }, list)).toThrow(/needs an effort/)
+    expect(() => check("", { model: "p/cheap" }, list)).toThrow(/must have an effort/)
     expect(() => check("", { model: "p/cheap#low" }, list)).not.toThrow()
     const open = parseModels(JSON.stringify({ models: { "p/cheap": { efforts: ["low"] } }, require_model_for: [] }))
     expect(() => check("", {}, open)).not.toThrow()
@@ -88,7 +88,7 @@ describe("model-allowlist", () => {
 
   test("setup throws when the host has no ctx.tool.hook", async () => {
     await expect(ModelAllowlistPlugin.setup({})).rejects.toThrow(/no ctx\.tool\.hook/)
-    await expect(ModelAllowlistPlugin.setup({ tool: {} })).rejects.toThrow(/refusing to load/)
+    await expect(ModelAllowlistPlugin.setup({ tool: {} })).rejects.toThrow(/does not load without enforcement/)
   })
 
   test("a custom models.json works, including require_model_for", () => {

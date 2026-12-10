@@ -56,7 +56,7 @@ export const parseModels = (text: string, source = "models.json"): Allowlist => 
   const models: Record<string, string[]> = {}
   for (const [ref, entry] of Object.entries<any>(raw.models)) {
     if (ref.startsWith("_")) continue
-    if (ref.includes("#")) throw new Error(`[model-allowlist] ${source}: model "${ref}" must not contain "#"; list efforts in "efforts".`)
+    if (ref.includes("#")) throw new Error(`[model-allowlist] ${source}: model "${ref}" must not contain "#". Put the efforts in "efforts".`)
     const efforts = entry?.efforts ?? []
     if (!Array.isArray(efforts) || efforts.some((e) => typeof e !== "string" || e === "" || e.includes("#"))) {
       throw new Error(`[model-allowlist] ${source}: "efforts" of "${ref}" must be a list of non-empty strings.`)
@@ -80,10 +80,10 @@ export const loadAllowlist = (path = modelsPath()): Allowlist => {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error(
         `[model-allowlist] Allowlist file not found: ${path}\n` +
-          `Create it (see config/models.example.json in opencode-swarm-delegation, or re-run install.sh).`,
+          `Create it (see config/models.example.json in opencode-swarm-delegation), or run install.sh again.`,
       )
     }
-    throw new Error(`[model-allowlist] Cannot read ${path}: ${(e as Error).message}`)
+    throw new Error(`[model-allowlist] The plugin cannot read ${path}: ${(e as Error).message}`)
   }
   return parseModels(text, path)
 }
@@ -103,20 +103,20 @@ export function check(agent: string, input: Record<string, unknown>, list: Allow
   const must = agent === "" ? list.mustPick.size > 0 : list.mustPick.has(agent)
   // A model that is set but not a string never reaches the tool as a valid ref: reject it for every agent.
   if (input.model !== undefined && typeof input.model !== "string") {
-    reject(list, `"model" must be a string (providerID/modelID#variant), got ${input.model === null ? "null" : typeof input.model}.`)
+    reject(list, `"model" must be a string (providerID/modelID#variant). The value is ${input.model === null ? "null" : typeof input.model}.`)
   }
   const raw = typeof input.model === "string" ? input.model.trim() : ""
   if (raw === "") {
-    if (must) reject(list, `Agent "${agent}" must set "model" with an effort variant on every worker.`)
+    if (must) reject(list, `Agent "${agent}" must set "model" with an effort variant on each worker call.`)
     return
   }
   const [ref, variant, ...rest] = raw.split("#")
-  if (rest.length > 0) reject(list, `Malformed model "${raw}".`)
+  if (rest.length > 0) reject(list, `The format of model "${raw}" is not correct.`)
   // Own properties only: "constructor" or "__proto__" must not resolve through the prototype chain.
   const variants = Object.hasOwn(list.models, ref) ? list.models[ref] : undefined
   if (!variants) return reject(list, `Model "${ref}" is not allowed.`)
   if (variant === undefined || variant === "") {
-    if (must && variants.length > 0) reject(list, `Model "${ref}" needs an effort variant (#${variants.join("|#")}).`)
+    if (must && variants.length > 0) reject(list, `Model "${ref}" must have an effort variant (#${variants.join("|#")}).`)
     return
   }
   if (!variants.includes(variant)) {
@@ -134,7 +134,7 @@ const ModelAllowlistPlugin = {
   async setup(ctx: any) {
     // Without the hook nothing enforces the allowlist: fail loudly instead of loading as a no-op.
     if (typeof ctx?.tool?.hook !== "function") {
-      throw new Error("[model-allowlist] the host provides no ctx.tool.hook (execute.before); refusing to load without enforcement.")
+      throw new Error("[model-allowlist] the host provides no ctx.tool.hook (execute.before). The plugin does not load without enforcement.")
     }
     await ctx.tool.hook("execute.before", (e: any) => {
       if (!isSubagentTool(e?.tool) || e?.input === null || typeof e?.input !== "object") return
