@@ -23,7 +23,7 @@ function fakeCtx() {
       },
     },
     session: {
-      list: async ({ parentID }: any) => ({ data: (children[parentID] ?? []).map((id) => ({ id })) }),
+      list: async ({ parentID }: any) => ({ data: (children[parentID] ?? []).map((id) => ({ id, parentID })) }),
       interrupt: async ({ sessionID }: any) => {
         interrupted.push(sessionID)
       },
@@ -37,9 +37,21 @@ const settle = () => new Promise((r) => setTimeout(r, 60))
 
 describe("subagent-cascade", () => {
   test("descendants walks the whole tree once, without loops", async () => {
-    const ctx = { session: { list: async ({ parentID }: any) => ({ data: (children[parentID] ?? []).map((id) => ({ id })).concat(parentID === "c" ? [{ id: "root" }] : []) }) } }
+    const ctx = { session: { list: async ({ parentID }: any) => ({ data: (children[parentID] ?? []).map((id) => ({ id, parentID })).concat(parentID === "c" ? [{ id: "root", parentID }] : []) }) } }
     const ids = await descendants(ctx, "root", new Set())
     expect(ids.sort()).toEqual(["a", "b", "c"])
+  })
+
+  test("descendants ignores sessions whose parentID is not the one asked for (filter not trusted)", async () => {
+    // A host that ignores the parentID filter returns every session for every query.
+    const all = [
+      { id: "a", parentID: "root" },
+      { id: "c", parentID: "a" },
+      { id: "x", parentID: "other" },
+      { id: "y" },
+    ]
+    const ctx = { session: { list: async () => ({ data: all }) } }
+    expect((await descendants(ctx, "root", new Set())).sort()).toEqual(["a", "c"])
   })
 
   test("a user interrupt interrupts every descendant, then the session once more", async () => {

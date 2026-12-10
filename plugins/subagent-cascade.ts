@@ -29,6 +29,8 @@ const descendants = async (ctx: any, root: string, seen: Set<string>): Promise<s
     const parentID = queue.shift() as string
     const res = await ctx.session.list({ parentID, limit: 1000 }).catch(() => undefined)
     for (const child of res?.data ?? []) {
+      // Trust the filter only as far as the data confirms it.
+      if (child?.parentID !== parentID) continue
       if (seen.has(child.id)) continue
       seen.add(child.id)
       out.push(child.id)
