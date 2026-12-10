@@ -13,13 +13,19 @@
  * the user stopping work. The walk uses a visited set, so it cannot loop. A descendant's own
  * interrupt emits another "user" event, which just repeats an idempotent walk (interrupting
  * an idle session is a no-op). The handler is not awaited by the event stream. After the
- * workers settle, the session itself is interrupted once more: their "cancelled" reports wake it
- * and it would otherwise restart and dispatch replacements. Brief window: a prompt sent to the
- * session within that ~100ms would be stopped too.
+ * workers settle (waited for at most ~2 s), the session itself is interrupted once more, but
+ * only if its transcript shows a "cancelled" report from one of those workers with no user
+ * message after it: those reports wake it and it would otherwise restart and dispatch
+ * replacements. A user prompt that arrived after the reports is never interrupted. Residual
+ * risk: a prompt sent before the reports land, inside the ~2 s window, looks the same as the
+ * orchestrator's own wake and is stopped too (the plugin API has no "is this session busy" call).
  *
  * Limit: an interrupt of an idle session emits no event (execution.ts `stop` returns early
  * when nothing is active), so a plugin cannot cascade from an idle root.
  */
+
+// How long to wait for cancelled workers to settle before checking whether to re-interrupt.
+const SETTLE_WINDOW_MS = 2_000
 
 const descendants = async (ctx: any, root: string, seen: Set<string>): Promise<string[]> => {
   const out: string[] = []
@@ -40,34 +46,52 @@ const descendants = async (ctx: any, root: string, seen: Set<string>): Promise<s
   return out
 }
 
+// True when the session's transcript ends in a "cancelled" report from one of `kids` with no user
+// message after it. Reports carry metadata { source: "subagent", childID, state } (core/session/subagent-completion.ts).
+const woken = async (ctx: any, sessionID: string, kids: string[]): Promise<boolean> => {
+  const res = await ctx.session.context({ sessionID }).catch(() => undefined)
+  const messages: any[] = res?.data ?? res ?? []
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m?.type === "user") return false
+    if (m?.type === "synthetic" && m.metadata?.state === "cancelled" && kids.includes(m.metadata?.childID)) return true
+  }
+  return false
+}
+
+/** Interrupts the descendants of `sessionID`, then the session itself if a cancelled report woke it. */
+const cascade = async (ctx: any, sessionID: string, windowMs = SETTLE_WINDOW_MS) => {
+  const kids = await descendants(ctx, sessionID, new Set())
+  if (kids.length === 0) return
+  await Promise.all(kids.map((id) => ctx.session.interrupt({ sessionID: id }).catch(() => undefined)))
+  // Each cancelled worker reports "cancelled" to its parent, which wakes the parent again
+  // (live test: the orchestrator restarted and dispatched replacement workers). `wait` resolves
+  // after a worker's report is admitted. The wait is capped; the cap is short so a later user
+  // prompt is not mistaken for the wake.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    Promise.all(kids.map((id) => ctx.session.wait({ sessionID: id }).catch(() => undefined))),
+    new Promise((resolve) => (timer = setTimeout(resolve, windowMs))),
+  ])
+  clearTimeout(timer)
+  if (!ctx.session.context || !(await woken(ctx, sessionID, kids))) return
+  await ctx.session.interrupt({ sessionID }).catch(() => undefined)
+}
+
 const SubagentCascadePlugin = {
   id: "subagent-cascade",
 
   async setup(ctx: any) {
     if (!ctx?.event?.subscribe || !ctx?.session?.list || !ctx?.session?.interrupt) return
-    const handle = async (sessionID: string) => {
-      const kids = await descendants(ctx, sessionID, new Set())
-      if (kids.length === 0) return
-      await Promise.all(kids.map((id) => ctx.session.interrupt({ sessionID: id }).catch(() => undefined)))
-      // Each cancelled worker reports "cancelled" to its parent, which wakes the parent again
-      // (live test: the orchestrator restarted and dispatched replacement workers). Once every
-      // worker has settled (its report is already admitted), stop the woken parent again. The
-      // wait is capped; if the parent is idle this is a no-op and emits no further event.
-      await Promise.race([
-        Promise.all(kids.map((id) => ctx.session.wait({ sessionID: id }).catch(() => undefined))),
-        new Promise((resolve) => setTimeout(resolve, 10_000)),
-      ])
-      await ctx.session.interrupt({ sessionID }).catch(() => undefined)
-    }
     // Detached loop: setup must return. The stream closes when the plugin unloads.
     void (async () => {
       for await (const event of ctx.event.subscribe({ types: ["session.execution.interrupted"] })) {
         if (event?.data?.reason !== "user" || !event.data.sessionID) continue
-        void handle(event.data.sessionID).catch(() => undefined)
+        void cascade(ctx, event.data.sessionID).catch(() => undefined)
       }
     })().catch(() => undefined)
   },
 }
 
 export default SubagentCascadePlugin
-export { SubagentCascadePlugin, descendants }
+export { SubagentCascadePlugin, cascade, descendants, woken }

@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import SubagentCascade, { descendants } from "../../plugins/subagent-cascade"
+import SubagentCascade, { cascade, descendants, woken } from "../../plugins/subagent-cascade"
 
 // Tree: root -> a -> c ; root -> b
 const children: Record<string, string[]> = { root: ["a", "b"], a: ["c"], b: [], c: [] }
 
-function fakeCtx() {
+const report = (childID: string, state = "cancelled") => ({ type: "synthetic", metadata: { source: "subagent", childID, state } })
+
+// `log` is the transcript of root, returned by session.context.
+function fakeCtx(log: any[] = [report("a"), report("b")]) {
   const interrupted: string[] = []
   let push: (e: any) => void = () => {}
   const queue: any[] = []
@@ -24,6 +27,7 @@ function fakeCtx() {
     },
     session: {
       list: async ({ parentID }: any) => ({ data: (children[parentID] ?? []).map((id) => ({ id, parentID })) }),
+      context: async ({ sessionID }: any) => ({ data: sessionID === "root" ? log : [] }),
       interrupt: async ({ sessionID }: any) => {
         interrupted.push(sessionID)
       },
@@ -62,6 +66,38 @@ describe("subagent-cascade", () => {
     expect(interrupted.slice(0, 3).sort()).toEqual(["a", "b", "c"])
     expect(interrupted.at(-1)).toBe("root")
     expect(interrupted).toHaveLength(4)
+  })
+
+  test("no re-interrupt when a user message came after the cancelled reports", async () => {
+    const { ctx, interrupted } = fakeCtx([report("a"), report("b"), { type: "user" }, { type: "assistant" }])
+    await cascade(ctx, "root", 10)
+    expect(interrupted.sort()).toEqual(["a", "b", "c"]) // workers only
+  })
+
+  test("no re-interrupt when the transcript has no cancelled report from these workers", async () => {
+    const { ctx, interrupted } = fakeCtx([report("a", "completed"), report("zzz")])
+    await cascade(ctx, "root", 10)
+    expect(interrupted).not.toContain("root")
+  })
+
+  test("re-interrupt looks past the woken orchestrator's own assistant output", async () => {
+    const { ctx, interrupted } = fakeCtx([{ type: "user" }, report("a"), { type: "assistant" }])
+    await cascade(ctx, "root", 10)
+    expect(interrupted.at(-1)).toBe("root")
+  })
+
+  test("the settle wait is capped by the window", async () => {
+    const { ctx, interrupted } = fakeCtx()
+    ctx.session.wait = () => new Promise(() => {}) // never settles
+    const t = Date.now()
+    await cascade(ctx, "root", 50)
+    expect(Date.now() - t).toBeLessThan(1000)
+    expect(interrupted.at(-1)).toBe("root")
+  })
+
+  test("woken() is false when the transcript cannot be read", async () => {
+    const ctx = { session: { context: async () => { throw new Error("x") } } }
+    expect(await woken(ctx, "root", ["a"])).toBe(false)
   })
 
   test("a shutdown interrupt is ignored", async () => {
