@@ -1,0 +1,632 @@
+#!/usr/bin/env python3
+"""Worker for install.sh: merge the orchestrator tree into an OpenCode config dir.
+
+Subcommands (called by install.sh, not meant to be run by hand):
+  install    merge agents, copy plugins, write models.json, write the manifest
+  uninstall  remove what the manifest says was added, and only if it is unchanged
+
+Everything is plain JSON + stdlib. Nothing here reads secrets: only opencode.json keys named
+default_agent, experimental.subagent_depth and agents.main/orchestrator are touched or compared.
+"""
+
+import argparse
+import copy
+import datetime
+import difflib
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+
+PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts"]
+OWNED_AGENTS = ["main", "orchestrator"]
+MANIFEST_DIR = "orchestrator-tree"
+SUMMARY = {"changed": 0}
+
+
+class Refuse(Exception):
+    """A condition where we stop without writing anything."""
+
+
+def say(msg=""):
+    print(msg, flush=True)
+
+
+def sha(data):
+    if isinstance(data, str):
+        data = data.encode()
+    return hashlib.sha256(data).hexdigest()
+
+
+def chash(value):
+    return sha(json.dumps(value, sort_keys=True, ensure_ascii=False))
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def write_text(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp-oct"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def stamp():
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def unified(old, new, name):
+    lines = difflib.unified_diff(
+        old.splitlines(keepends=True),
+        new.splitlines(keepends=True),
+        fromfile=f"a/{name}",
+        tofile=f"b/{name}",
+    )
+    out = "".join(l if l.endswith("\n") else l + "\n" for l in lines)
+    return out
+
+
+def detect_indent(text):
+    m = re.search(r"^(\t+|[ ]+)\S", text, re.M)
+    if not m:
+        return 2
+    return "\t" if m.group(1).startswith("\t") else len(m.group(1))
+
+
+def render_config(old_text, old, new):
+    """Text for `new`. Adds top-level keys by splicing so the rest of the file stays byte-identical;
+    falls back to a full re-dump when existing values changed."""
+    indent = detect_indent(old_text) if old_text else 2
+    if old_text and all(k in new and new[k] == v for k, v in old.items()) and old:
+        pad = "\t" if indent == "\t" else " " * indent
+        stripped = old_text.rstrip()
+        tail = old_text[len(stripped):] or "\n"
+        if stripped.endswith("}"):
+            body = stripped[:-1].rstrip()
+            pieces = [
+                f'{pad}{json.dumps(k, ensure_ascii=False)}: ' + json.dumps(new[k], indent=indent, ensure_ascii=False).replace("\n", "\n" + pad)
+                for k in new
+                if k not in old
+            ]
+            candidate = body + ("," if not body.endswith("{") else "") + "\n" + ",\n".join(pieces) + "\n}" + tail
+            try:
+                if json.loads(candidate) == new:
+                    return candidate
+            except json.JSONDecodeError:
+                pass
+    return dump(new, indent)
+
+
+def dump(data, indent=2):
+    return json.dumps(data, indent=indent, ensure_ascii=False) + "\n"
+
+
+# --------------------------------------------------------------------------- models
+
+def parse_models_spec(spec):
+    """'prov/model#low,high=use text;prov2/model2#low' -> models.json dict."""
+    models = {}
+    for part in spec.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        use = ""
+        if "=" in part:
+            part, use = part.split("=", 1)
+            use = use.strip()
+        ref, _, efforts = part.partition("#")
+        ref = ref.strip()
+        if "/" not in ref or ref.startswith("/") or ref.endswith("/") or " " in ref:
+            raise Refuse(f'Bad model "{ref}" in --models: expected provider/model.')
+        eff = [e.strip() for e in efforts.split(",") if e.strip()]
+        entry = {"efforts": eff}
+        if use:
+            entry["use"] = use
+        models[ref] = entry
+    if not models:
+        raise Refuse("--models listed no models.")
+    return {"models": models, "require_model_for": ["orchestrator"]}
+
+
+def validate_models(doc, source):
+    if not isinstance(doc, dict) or not isinstance(doc.get("models"), dict):
+        raise Refuse(f'{source}: expected {{"models": {{"provider/model": {{"efforts": [...]}}}}}}.')
+    real = {k: v for k, v in doc["models"].items() if not k.startswith("_")}
+    if not real:
+        raise Refuse(f"{source}: no models listed.")
+    for ref, entry in real.items():
+        if "/" not in ref or "#" in ref:
+            raise Refuse(f'{source}: bad model ref "{ref}" (use provider/model, efforts go in "efforts").')
+        if not isinstance(entry, dict) or not isinstance(entry.get("efforts", []), list):
+            raise Refuse(f'{source}: "{ref}" needs an object with an "efforts" list.')
+    return doc
+
+
+def menu_lines(doc):
+    lines = []
+    for ref, entry in doc["models"].items():
+        if ref.startswith("_"):
+            continue
+        efforts = entry.get("efforts") or []
+        eff = f" (#{'|'.join(efforts)})" if efforts else " (no effort variant)"
+        use = entry.get("use")
+        lines.append(f"- {ref}{eff}" + (f": {use}" if use else ""))
+    lines.append("- (Listed from cheapest to most capable. Always give an effort when the model lists any.)")
+    return "\n".join(lines)
+
+
+def prompt_choose_models(listing_path):
+    """Interactive model selection. Returns a models.json dict plus (main, orchestrator) refs."""
+    if listing_path and os.path.exists(listing_path):
+        available = [l.strip() for l in read_text(listing_path).splitlines() if "/" in l.strip()]
+    else:
+        available = []
+    tty = open("/dev/tty", "r+") if os.access("/dev/tty", os.R_OK | os.W_OK) else None
+    if tty is None:
+        raise Refuse("No models given and no terminal to ask on. Use --models, --models-file or an existing models.json.")
+
+    def ask(q, default=""):
+        tty.write(q + (f" [{default}]" if default else "") + ": ")
+        tty.flush()
+        ans = tty.readline()
+        if ans == "":
+            raise Refuse("Input closed.")
+        return ans.strip() or default
+
+    if available:
+        tty.write("\nModels reported by `opencode models`:\n")
+        for i, ref in enumerate(available, 1):
+            tty.write(f"  {i:3}) {ref}\n")
+    else:
+        tty.write("\n`opencode models` gave no list; type model refs by hand.\n")
+    tty.write("\nPick the worker models, cheapest first. Numbers or provider/model refs, comma separated.\n")
+    picks = []
+    while not picks:
+        raw = ask("Worker models")
+        for tok in [t.strip() for t in raw.split(",") if t.strip()]:
+            if tok.isdigit() and 1 <= int(tok) <= len(available):
+                picks.append(available[int(tok) - 1])
+            elif "/" in tok:
+                picks.append(tok)
+            else:
+                tty.write(f'  ignored "{tok}"\n')
+    models = {}
+    for ref in picks:
+        eff = ask(f"Efforts for {ref} (comma list such as low,high; empty for none)")
+        use = ask(f"When should the orchestrator use {ref}? (one line)")
+        entry = {"efforts": [e.strip() for e in eff.split(",") if e.strip()]}
+        if use:
+            entry["use"] = use
+        models[ref] = entry
+    doc = {"models": models, "require_model_for": ["orchestrator"]}
+    tty.write("\nMain and orchestrator models: a provider/model[#effort], or empty to use your default model.\n")
+    main = ask("Main model", "")
+    orch = ask("Orchestrator model", "")
+    return doc, main, orch
+
+
+# --------------------------------------------------------------------------- config
+
+def load_config(cfg_dir):
+    """Return (path, text or None, data). Refuses JSONC and invalid JSON."""
+    jsonc = os.path.join(cfg_dir, "opencode.jsonc")
+    path = os.path.join(cfg_dir, "opencode.json")
+    if os.path.exists(jsonc):
+        raise Refuse(
+            f"{jsonc} exists. OpenCode reads JSONC (comments), and rewriting it here could corrupt it.\n"
+            f"Merge config/agents.json into it by hand (see README), or move it away and re-run."
+        )
+    if not os.path.exists(path):
+        return path, None, {}
+    text = read_text(path)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        stripped = re.sub(r"(?m)^[ \t]*//[^\n]*$|/\*[\s\S]*?\*/", "", text)
+        stripped = re.sub(r",(\s*[}\]])", r"\1", stripped)
+        try:
+            json.loads(stripped)
+            why = "it contains comments or trailing commas (JSONC)"
+        except json.JSONDecodeError:
+            why = f"it is not valid JSON ({exc.msg}, line {exc.lineno})"
+        raise Refuse(f"{path}: refusing to edit, {why}.\nMerge config/agents.json into it by hand (see README).")
+    if not isinstance(data, dict):
+        raise Refuse(f"{path}: top level is not an object.")
+    return path, text, data
+
+
+def render_agents(fragment, doc, main_model, orch_model):
+    frag = copy.deepcopy(fragment)
+    menu = menu_lines(doc)
+    for name, model in (("main", main_model), ("orchestrator", orch_model)):
+        agent = frag["agents"][name]
+        if model:
+            agent["model"] = model
+        else:
+            agent.pop("model", None)
+        if isinstance(agent.get("system"), str):
+            agent["system"] = agent["system"].replace("{{MODEL_MENU}}", menu)
+            if "{{" in agent["system"]:
+                raise Refuse(f"Unfilled placeholder left in the {name} prompt.")
+    return frag
+
+
+def load_manifest(cfg_dir):
+    path = os.path.join(cfg_dir, MANIFEST_DIR, "manifest.json")
+    if not os.path.exists(path):
+        return path, None
+    try:
+        return path, json.loads(read_text(path))
+    except json.JSONDecodeError:
+        raise Refuse(f"{path} is not valid JSON; fix or delete it first.")
+
+
+def confirm(question, args):
+    if args.force:
+        return True
+    if args.dry_run:
+        return False
+    if os.access("/dev/tty", os.R_OK | os.W_OK) and sys.stdin.isatty():
+        ans = input(f"{question} [y/N] ").strip().lower()
+        return ans in ("y", "yes")
+    return False
+
+
+# --------------------------------------------------------------------------- install
+
+def cmd_install(args):
+    cfg = os.path.abspath(args.cfg)
+    src = os.path.abspath(args.src)
+    fragment = json.loads(read_text(os.path.join(src, "config", "agents.json")))
+    mpath, manifest = load_manifest(cfg)
+    prev = manifest or {}
+    cfg_path, cfg_text, data = load_config(cfg)
+
+    # ---- models.json: explicit input wins; else reuse the installed file; else ask.
+    models_path = os.path.join(cfg, MANIFEST_DIR, "models.json")
+    existing_models = read_text(models_path) if os.path.exists(models_path) else None
+    main_model, orch_model = args.main_model, args.orchestrator_model
+    if args.models_file:
+        try:
+            doc = validate_models(json.loads(read_text(args.models_file)), args.models_file)
+        except json.JSONDecodeError as exc:
+            raise Refuse(f"{args.models_file} is not valid JSON: {exc}")
+    elif args.models:
+        doc = validate_models(parse_models_spec(args.models), "--models")
+    elif existing_models is not None:
+        try:
+            doc = validate_models(json.loads(existing_models), models_path)
+        except json.JSONDecodeError as exc:
+            raise Refuse(f"{models_path} is not valid JSON: {exc}")
+        say(f"Reusing {models_path}")
+    else:
+        doc, m, o = prompt_choose_models(args.models_list)
+        main_model = main_model if main_model is not None else m
+        orch_model = orch_model if orch_model is not None else o
+    new_models_text = dump(doc)
+
+    # ---- agent models on re-run: keep what we installed unless a flag says otherwise.
+    current_agents = data.get("agents") if isinstance(data.get("agents"), dict) else {}
+    owned_prev = (prev.get("config") or {}).get("agents", {})
+    if main_model is None:
+        main_model = (current_agents.get("main") or {}).get("model", "") if "main" in owned_prev else ""
+    if orch_model is None:
+        orch_model = (current_agents.get("orchestrator") or {}).get("model", "") if "orchestrator" in owned_prev else ""
+    for label, val in (("--main-model", main_model), ("--orchestrator-model", orch_model)):
+        if val and not re.fullmatch(r"[^/#\s]+/[^#\s]+(#[^#\s]+)?", val):
+            raise Refuse(f"{label} must look like provider/model or provider/model#effort, got: {val}")
+
+    rendered = render_agents(fragment, doc, main_model, orch_model)
+
+    # ---- plan the config merge
+    new = copy.deepcopy(data)
+    conflicts = []
+    added = {}  # what we own now: dotted key -> value
+    notes = []
+
+    if "default_agent" not in new:
+        new["default_agent"] = rendered["default_agent"]
+        added["default_agent"] = rendered["default_agent"]
+    elif new["default_agent"] != rendered["default_agent"]:
+        if (prev.get("config") or {}).get("keys", {}).get("default_agent") == new["default_agent"]:
+            pass
+        else:
+            conflicts.append(f'default_agent is "{new["default_agent"]}" (we want "main")')
+    else:
+        if "default_agent" in (prev.get("config") or {}).get("keys", {}):
+            added["default_agent"] = new["default_agent"]
+
+    exp = new.setdefault("experimental", {}) if isinstance(new.get("experimental", {}), dict) else None
+    if exp is None:
+        conflicts.append("experimental is not an object")
+    else:
+        want = rendered["experimental"]["subagent_depth"]
+        have = exp.get("subagent_depth")
+        prev_val = (prev.get("config") or {}).get("keys", {}).get("experimental.subagent_depth")
+        if have is None:
+            exp["subagent_depth"] = want
+            added["experimental.subagent_depth"] = want
+        elif have == want:
+            if prev_val is not None:
+                added["experimental.subagent_depth"] = want
+        elif have == prev_val:
+            exp["subagent_depth"] = want
+            added["experimental.subagent_depth"] = want
+        else:
+            conflicts.append(f"experimental.subagent_depth is {have!r} (the tree needs {want}; workers sit at depth 2)")
+        if not exp and "experimental" not in data:
+            new.pop("experimental")
+
+    if not isinstance(new.get("agents", {}), dict):
+        conflicts.append("agents is not an object")
+        agents = {}
+    else:
+        agents = new.setdefault("agents", {})
+    for name in OWNED_AGENTS:
+        want = rendered["agents"][name]
+        have = agents.get(name)
+        if have is None:
+            agents[name] = want
+            added[f"agents.{name}"] = want
+        elif have == want:
+            if name in owned_prev:
+                added[f"agents.{name}"] = want
+        elif name in owned_prev and chash(have) == owned_prev[name]:
+            agents[name] = want  # our own earlier version: upgrade in place
+            added[f"agents.{name}"] = want
+        else:
+            conflicts.append(f'an agent named "{name}" already exists and differs from the one we ship')
+
+    # ---- plan file copies
+    file_ops = []  # (dest, new_bytes, kind)
+    prev_files = prev.get("files", {})
+    for fname in PLUGINS:
+        dest = os.path.join(cfg, "plugins", fname)
+        data_bytes = open(os.path.join(src, "plugins", fname), "rb").read()
+        file_ops.append((dest, data_bytes, "plugin"))
+    file_ops.append((models_path, new_models_text.encode(), "models"))
+
+    plan_files = []
+    for dest, content, kind in file_ops:
+        rel = os.path.relpath(dest, cfg)
+        if not os.path.exists(dest):
+            plan_files.append((dest, content, "create"))
+        else:
+            cur = open(dest, "rb").read()
+            if cur == content:
+                plan_files.append((dest, content, "same"))
+            elif prev_files.get(rel) == sha(cur):
+                plan_files.append((dest, content, "update"))
+            elif kind == "models" and not (args.models or args.models_file):
+                plan_files.append((dest, cur, "same"))  # user-edited, no new input: leave it
+            else:
+                conflicts.append(f"{dest} exists and differs (not installed by us, or edited since)")
+                plan_files.append((dest, content, "overwrite"))
+
+    # ---- show the plan
+    new_text = render_config(cfg_text, data, new)
+    config_changed = new_text != (cfg_text or "") and new != data
+    say(f"Config dir: {cfg}")
+    say(f"Config file: {cfg_path}" + ("" if cfg_text is not None else " (will be created)"))
+    if config_changed:
+        say("\n--- opencode.json diff ---")
+        sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
+    else:
+        say("opencode.json: already up to date")
+    say("\nFiles:")
+    for dest, _, action in plan_files:
+        say(f"  {action:9} {dest}")
+
+    if conflicts:
+        say("\nConflicts:")
+        for c in conflicts:
+            say(f"  - {c}")
+        if args.dry_run:
+            say("\n(dry run) these need --force or confirmation on a real run.")
+        elif not confirm("Overwrite these (a timestamped backup is kept)?", args):
+            raise Refuse("Stopped: existing config would be overwritten. Re-run with --force to replace it.")
+
+    changes = config_changed or any(a != "same" for _, _, a in plan_files)
+    if args.dry_run:
+        say("\nDry run: nothing written." if changes else "\nDry run: nothing to do.")
+        return 0
+    if not changes:
+        say("\nNothing to do (already installed).")
+        # still refresh the manifest ownership if missing? No: leave state as is.
+        return 0
+
+    # ---- apply: conflicts accepted -> overwrite our owned keys
+    ts = stamp()
+    if conflicts:
+        if "default_agent" not in added:
+            new["default_agent"] = rendered["default_agent"]
+            added["default_agent"] = rendered["default_agent"]
+        new.setdefault("experimental", {})["subagent_depth"] = rendered["experimental"]["subagent_depth"]
+        added["experimental.subagent_depth"] = rendered["experimental"]["subagent_depth"]
+        new.setdefault("agents", {})
+        for name in OWNED_AGENTS:
+            new["agents"][name] = rendered["agents"][name]
+            added[f"agents.{name}"] = rendered["agents"][name]
+        new_text = render_config(cfg_text, data, new)
+
+    backup = prev.get("config", {}).get("backup")
+    written_sha = prev.get("config", {}).get("written_sha")
+    if config_changed or conflicts:
+        if cfg_text is not None:
+            this_backup = f"{cfg_path}.bak-orchestrator-tree-{ts}"
+            shutil.copy2(cfg_path, this_backup)
+            say(f"\nBackup: {this_backup}")
+            # The first backup is the pre-install original; uninstall restores it if nothing else changed.
+            if not backup or not os.path.exists(backup):
+                backup = this_backup
+        write_text(cfg_path, new_text)
+        written_sha = sha(new_text)
+
+    files_rec = dict(prev_files)
+    for dest, content, action in plan_files:
+        rel = os.path.relpath(dest, cfg)
+        if action == "same":
+            if os.path.exists(dest) and rel in prev_files:
+                files_rec[rel] = sha(open(dest, "rb").read())
+            elif os.path.exists(dest) and rel not in prev_files and open(dest, "rb").read() == content:
+                files_rec[rel] = sha(content)
+            continue
+        if action in ("update", "overwrite") and os.path.exists(dest):
+            shutil.copy2(dest, f"{dest}.bak-orchestrator-tree-{ts}")
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "wb") as fh:
+            fh.write(content)
+        files_rec[rel] = sha(content)
+
+    created_cfg = prev.get("config", {}).get("created_file", False) or cfg_text is None
+    keys_rec = {k: v for k, v in added.items() if not k.startswith("agents.")}
+    agents_rec = {k.split(".", 1)[1]: chash(v) for k, v in added.items() if k.startswith("agents.")}
+    manifest_new = {
+        "version": 1,
+        "installed_at": datetime.datetime.now().isoformat(timespec="seconds"),
+        "config": {
+            "file": os.path.basename(cfg_path),
+            "created_file": created_cfg,
+            "created_experimental": prev.get("config", {}).get("created_experimental", "experimental" not in data),
+            "created_agents": prev.get("config", {}).get("created_agents", "agents" not in data),
+            "keys": keys_rec,
+            "agents": agents_rec,
+            "backup": backup,
+            "written_sha": written_sha,
+        },
+        "files": files_rec,
+    }
+    write_text(mpath, dump(manifest_new))
+    say(f"Manifest: {mpath}")
+    say("\nInstalled.")
+    return 0
+
+
+# --------------------------------------------------------------------------- uninstall
+
+def cmd_uninstall(args):
+    cfg = os.path.abspath(args.cfg)
+    mpath, manifest = load_manifest(cfg)
+    if manifest is None:
+        say(f"No manifest at {mpath}: nothing installed by us. Nothing to do.")
+        return 0
+    cfg_path, cfg_text, data = load_config(cfg)
+    meta = manifest["config"]
+    new = copy.deepcopy(data)
+    kept = []
+
+    for name, digest in meta.get("agents", {}).items():
+        agents = new.get("agents", {})
+        if name in agents:
+            if chash(agents[name]) == digest:
+                del agents[name]
+            else:
+                kept.append(f'agents.{name} was edited since install: left in place')
+    if "agents" in new and not new["agents"] and meta.get("created_agents"):
+        del new["agents"]
+    for dotted, value in meta.get("keys", {}).items():
+        if dotted == "default_agent":
+            if new.get("default_agent") == value:
+                del new["default_agent"]
+            elif "default_agent" in new:
+                kept.append("default_agent changed since install: left in place")
+        elif dotted == "experimental.subagent_depth":
+            exp = new.get("experimental")
+            if isinstance(exp, dict) and exp.get("subagent_depth") == value:
+                del exp["subagent_depth"]
+            elif isinstance(exp, dict) and "subagent_depth" in exp:
+                kept.append("experimental.subagent_depth changed since install: left in place")
+            if isinstance(exp, dict) and not exp and meta.get("created_experimental"):
+                del new["experimental"]
+
+    remove_cfg_file = meta.get("created_file") and new == {}
+    backup = meta.get("backup")
+    restore = (
+        cfg_text is not None
+        and not remove_cfg_file
+        and backup
+        and os.path.exists(backup)
+        and meta.get("written_sha") == sha(cfg_text)
+    )
+    new_text = read_text(backup) if restore else dump(new, detect_indent(cfg_text) if cfg_text else 2)
+    if restore:
+        new = json.loads(new_text)
+    say(f"Config dir: {cfg}")
+    if remove_cfg_file:
+        say(f"\n{cfg_path}: created by the installer and now empty: will be removed")
+    elif new != data:
+        say("\n--- opencode.json diff ---" + (" (restoring the pre-install backup)" if restore else ""))
+        sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
+    else:
+        say("opencode.json: nothing to remove")
+
+    remove_files = []
+    for rel, digest in manifest.get("files", {}).items():
+        dest = os.path.join(cfg, rel)
+        if not os.path.exists(dest):
+            continue
+        if sha(open(dest, "rb").read()) == digest:
+            remove_files.append(dest)
+        else:
+            kept.append(f"{rel} was edited since install: left in place")
+    say("\nFiles to remove:")
+    for f in remove_files:
+        say(f"  {f}")
+    if not remove_files:
+        say("  (none)")
+    for k in kept:
+        say(f"  kept: {k}")
+
+    if args.dry_run:
+        say("\nDry run: nothing written.")
+        return 0
+    if remove_cfg_file:
+        os.remove(cfg_path)
+    elif new != data:
+        backup = f"{cfg_path}.bak-orchestrator-tree-{stamp()}"
+        shutil.copy2(cfg_path, backup)
+        say(f"\nBackup: {backup}")
+        write_text(cfg_path, new_text)
+    for f in remove_files:
+        os.remove(f)
+    os.remove(mpath)
+    for d in (os.path.join(cfg, MANIFEST_DIR), os.path.join(cfg, "plugins")):
+        try:
+            os.rmdir(d)  # only if empty
+        except OSError:
+            pass
+    say("\nUninstalled.")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    pi = sub.add_parser("install")
+    pu = sub.add_parser("uninstall")
+    for p in (pi, pu):
+        p.add_argument("--cfg", required=True)
+        p.add_argument("--dry-run", action="store_true")
+    pi.add_argument("--src", required=True)
+    pi.add_argument("--models")
+    pi.add_argument("--models-file")
+    pi.add_argument("--models-list", help="file with `opencode models` output, for the interactive picker")
+    pi.add_argument("--main-model")
+    pi.add_argument("--orchestrator-model")
+    pi.add_argument("--force", action="store_true")
+    args = ap.parse_args()
+    try:
+        return cmd_install(args) if args.cmd == "install" else cmd_uninstall(args)
+    except Refuse as exc:
+        print(f"install.sh: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
