@@ -14,6 +14,7 @@ SD_PIDS=()
 SD_SERVER_URL=""
 SD_SERVER_PW=""
 SD_CASE=""
+SD_NETRC=""
 
 sd_log() { printf '%s\n' "$*" >&2; }
 sd_die() { sd_log "ERROR: $*"; exit 2; }
@@ -21,7 +22,8 @@ sd_die() { sd_log "ERROR: $*"; exit 2; }
 # sd_init NAME: scratch dir, DB path, requirements, cleanup trap.
 sd_init() {
   SD_CASE="$1"
-  SD_TITLE="sd-$SD_CASE"
+  # Per-run suffix: cleanup only ever deletes the roots this run recorded.
+  SD_TITLE="sd-$SD_CASE-$(head -c 12 /dev/urandom | base64 | tr -dc 'a-z0-9' | head -c 6)"
   for tool in opencode sqlite3 python3 curl; do
     command -v "$tool" > /dev/null 2>&1 || sd_die "missing tool: $tool"
   done
@@ -29,11 +31,11 @@ sd_init() {
   for key in "${SD_MISSING_KEYS[@]}"; do
     [ -z "${!key:-}" ] || sd_die "$key is set. The ACTION cases need it unset."
   done
-  if [ -z "${OPENCODE_CONFIG_DIR:-}" ]; then
-    sd_log "WARN: OPENCODE_CONFIG_DIR is not set; using your normal OpenCode config."
-  else
-    export OPENCODE_CONFIG_DIR
+  # `opencode run --auto` approves every tool call that is not explicitly denied.
+  if [ -z "${OPENCODE_CONFIG_DIR:-}" ] && [ "${SD_ALLOW_REAL_CONFIG:-}" != 1 ]; then
+    sd_die "OPENCODE_CONFIG_DIR is not set. These tests run real LLMs with --auto (every tool call not explicitly denied is approved) and would use your real OpenCode config. Point OPENCODE_CONFIG_DIR at a throwaway install, or set SD_ALLOW_REAL_CONFIG=1 to accept that."
   fi
+  [ -z "${OPENCODE_CONFIG_DIR:-}" ] || export OPENCODE_CONFIG_DIR
   SD_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
   SD_MODELS_FILE="$SD_CONFIG_DIR/swarm-delegation/models.json"
   [ -f "$SD_MODELS_FILE" ] || sd_die "no allowlist at $SD_MODELS_FILE (install the config first)"
@@ -293,6 +295,9 @@ sd_server_start() {
   port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
   SD_SERVER_PW="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
   SD_SERVER_URL="http://127.0.0.1:$port"
+  # Password goes in a 0600 curl config file, not in argv.
+  SD_NETRC="$SD_SCRATCH/curl.cfg"
+  (umask 077 && printf 'user = "opencode:%s"\n' "$SD_SERVER_PW" > "$SD_NETRC")
   (
     cd -- "$SD_WORK" || exit 1
     OPENCODE_PASSWORD="$SD_SERVER_PW" OPENCODE_CONFIG_DIR="$cfg" \
@@ -316,7 +321,7 @@ sd_server_start() {
 sd_http() {
   local method="$1" path="$2"
   shift 2
-  curl -sS -X "$method" -u "opencode:$SD_SERVER_PW" "$@" "$SD_SERVER_URL$path" 2> /dev/null || true
+  curl -sS -X "$method" -K "$SD_NETRC" "$@" "$SD_SERVER_URL$path" 2> /dev/null || true
 }
 
 # sd_start_run_bg PROMPT: `opencode run` against the private server in the background.
@@ -361,28 +366,27 @@ sd_cleanup() {
   local rc=$?
   trap - EXIT
   local pid id
+  # Servers and runs were started with setsid: kill the whole group, else the pid.
   for pid in "${SD_PIDS[@]:-}"; do
-    [ -n "$pid" ] || continue
-    kill -INT "$pid" 2> /dev/null || true
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    kill -INT -- "-$pid" 2> /dev/null || kill -INT "$pid" 2> /dev/null || true
   done
   sleep 1
   for pid in "${SD_PIDS[@]:-}"; do
-    [ -n "$pid" ] || continue
-    kill "$pid" 2> /dev/null || true
+    [[ "$pid" =~ ^[0-9]+$ ]] || continue
+    kill -- "-$pid" 2> /dev/null || kill "$pid" 2> /dev/null || true
   done
-  # Roots we saw, plus any root session carrying this case's title.
-  local found
-  found="$(sd_sql "SELECT id FROM session_v2 WHERE parent_id IS NULL AND title = '$SD_TITLE';" 2> /dev/null || true)"
-  local seen=" "
-  for id in "${SD_ROOTS[@]:-}" $found; do
+  # Only the roots this run recorded.
+  for id in "${SD_ROOTS[@]:-}"; do
     [[ "$id" =~ ^ses_[A-Za-z0-9]+$ ]] || continue
-    case "$seen" in *" $id "*) continue ;; esac
-    seen="$seen$id "
     opencode session delete "$id" --standalone > /dev/null 2>&1 \
       || sd_log "WARN: could not delete session $id"
   done
+  [ -z "$SD_NETRC" ] || rm -f -- "$SD_NETRC"
   if [ -z "${SD_KEEP:-}" ] || [ "$SD_FAILS" -eq 0 ]; then
-    rm -rf -- "$SD_SCRATCH"
+    case "$SD_SCRATCH" in
+      "${TMPDIR:-/tmp}"/sd-live-*.*) rm -rf -- "$SD_SCRATCH" ;;
+    esac
   fi
   exit "$rc"
 }
