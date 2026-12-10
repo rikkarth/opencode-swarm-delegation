@@ -1,0 +1,19 @@
+{
+  "_comment": "Copy to <config dir>/orchestrator-tree/models.json (install.sh does this for you). Keys starting with _ are ignored.",
+  "models": {
+    "provider-a/cheap-model": {
+      "efforts": ["low", "high"],
+      "use": "search, file reads, summaries, simple edits. Use #low."
+    },
+    "provider-a/standard-model": {
+      "efforts": ["low", "medium", "high"],
+      "use": "normal coding and multi-step work. Use #medium (#high if tricky)."
+    },
+    "provider-b/strong-model": {
+      "efforts": ["medium", "high"],
+      "use": "hard debugging or design, or after a cheaper worker failed. Use #high."
+    }
+  },
+  "_require_model_for": "Agents that must name a model (and an effort, if the model lists any) on every worker call. Other agents may omit the model.",
+  "require_model_for": ["orchestrator"]
+}
