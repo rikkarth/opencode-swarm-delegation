@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# Shared helpers for the live suite. Source this file; do not run it.
+# These tests make real LLM calls. See tests/live/README.md.
+# shellcheck shell=bash
+
+# Made-up variables that must stay unset: the ACTION cases need a key nobody can supply.
+SD_MISSING_KEYS=(ACME_WEATHER_KEY ACME_MAPS_KEY)
+# Seconds before `opencode run` is stopped with SIGINT. Override per case or globally.
+: "${SD_TIMEOUT:=480}"
+
+SD_FAILS=0
+SD_ROOTS=()
+SD_PIDS=()
+SD_SERVER_URL=""
+SD_SERVER_PW=""
+SD_CASE=""
+
+sd_log() { printf '%s\n' "$*" >&2; }
+sd_die() { sd_log "ERROR: $*"; exit 2; }
+
+# sd_init NAME: scratch dir, DB path, requirements, cleanup trap.
+sd_init() {
+  SD_CASE="$1"
+  SD_TITLE="sd-$SD_CASE"
+  for tool in opencode sqlite3 python3 curl; do
+    command -v "$tool" > /dev/null 2>&1 || sd_die "missing tool: $tool"
+  done
+  local key
+  for key in "${SD_MISSING_KEYS[@]}"; do
+    [ -z "${!key:-}" ] || sd_die "$key is set. The ACTION cases need it unset."
+  done
+  if [ -z "${OPENCODE_CONFIG_DIR:-}" ]; then
+    sd_log "WARN: OPENCODE_CONFIG_DIR is not set; using your normal OpenCode config."
+  else
+    export OPENCODE_CONFIG_DIR
+  fi
+  SD_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/opencode}"
+  SD_MODELS_FILE="$SD_CONFIG_DIR/swarm-delegation/models.json"
+  [ -f "$SD_MODELS_FILE" ] || sd_die "no allowlist at $SD_MODELS_FILE (install the config first)"
+  SD_DB="$(opencode debug paths | awk '$1 == "db" { print $2 }')"
+  [ -r "$SD_DB" ] || sd_die "cannot read the session DB: '$SD_DB'"
+  SD_SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/sd-live-$SD_CASE.XXXXXX")"
+  SD_WORK="$SD_SCRATCH/work"
+  mkdir -p -- "$SD_WORK"
+  SD_RUN_N=0
+  trap sd_cleanup EXIT
+  sd_log "== $SD_CASE (scratch: $SD_SCRATCH)"
+}
+
+# ---- DB (read-only) ---------------------------------------------------------
+
+sd_sql() { sqlite3 -readonly -batch -noheader -cmd '.timeout 5000' "$SD_DB" "$1"; }
+
+sd_check_id() { [[ "$1" =~ ^ses_[A-Za-z0-9]+$ ]] || sd_die "bad session id: '$1'"; }
+
+# sd_tree ROOT: every descendant, one per line: id|parent|agent|provider/model#variant|title
+sd_tree() {
+  sd_check_id "$1"
+  sd_sql "WITH RECURSIVE t(id) AS (SELECT id FROM session_v2 WHERE parent_id = '$1'
+            UNION ALL SELECT s.id FROM session_v2 s JOIN t ON s.parent_id = t.id)
+          SELECT s.id, s.parent_id, s.agent,
+                 json_extract(s.model, '\$.providerID') || '/' || json_extract(s.model, '\$.id')
+                   || '#' || COALESCE(json_extract(s.model, '\$.variant'), ''),
+                 COALESCE(s.title, '')
+          FROM session_v2 s JOIN t ON s.id = t.id ORDER BY s.time_created;"
+}
+
+# sd_ids_of ROOT AGENT: ids of descendants with that agent
+sd_ids_of() { sd_tree "$1" | awk -F'|' -v a="$2" '$3 == a { print $1 }'; }
+# sd_workers ROOT: descendants that are neither main nor orchestrator
+sd_workers() { sd_tree "$1" | awk -F'|' '$3 != "orchestrator" && $3 != "main" { print $0 }'; }
+# sd_children_of PARENT: direct children ids
+sd_children_of() { sd_check_id "$1"; sd_sql "SELECT id FROM session_v2 WHERE parent_id = '$1' ORDER BY time_created;"; }
+
+# sd_tool_calls SESSION: "name status" per tool part
+sd_tool_calls() {
+  sd_check_id "$1"
+  sd_sql "SELECT json_extract(data, '\$.name') || ' ' || COALESCE(json_extract(data, '\$.state.status'), '?')
+          FROM session_part WHERE session_id = '$1' AND type = 'tool' ORDER BY time_created;"
+}
+# sd_tool_errors SESSION: error text of failed tool parts
+sd_tool_errors() {
+  sd_check_id "$1"
+  sd_sql "SELECT json_remove(json_extract(data, '\$.state'), '\$.input') FROM session_part
+          WHERE session_id = '$1' AND type = 'tool' AND json_extract(data, '\$.state.status') = 'error';"
+}
+# sd_last_done_ms ROOT: when the last descendant worker (non-orchestrator) finished a model turn
+sd_last_done_ms() {
+  sd_check_id "$1"
+  sd_sql "WITH RECURSIVE t(id) AS (SELECT id FROM session_v2 WHERE parent_id = '$1'
+            UNION ALL SELECT s.id FROM session_v2 s JOIN t ON s.parent_id = t.id)
+          SELECT COALESCE(MAX(json_extract(m.data, '\$.time.completed')), 0)
+          FROM session_message m JOIN t ON m.session_id = t.id
+          JOIN session_v2 s ON s.id = t.id
+          WHERE m.type = 'assistant' AND s.agent NOT IN ('orchestrator', 'main');"
+}
+# sd_first_done_ms ROOT: when the first worker session finished its last model turn
+sd_first_done_ms() {
+  sd_check_id "$1"
+  sd_sql "WITH RECURSIVE t(id) AS (SELECT id FROM session_v2 WHERE parent_id = '$1'
+            UNION ALL SELECT s.id FROM session_v2 s JOIN t ON s.parent_id = t.id)
+          SELECT COALESCE(MIN(d), 0) FROM (
+            SELECT MAX(json_extract(m.data, '\$.time.completed')) AS d
+            FROM session_message m JOIN t ON m.session_id = t.id
+            JOIN session_v2 s ON s.id = t.id
+            WHERE m.type = 'assistant' AND s.agent NOT IN ('orchestrator', 'main')
+            GROUP BY m.session_id);"
+}
+# sd_last_created_ms ROOT: when the last worker session was created
+sd_last_created_ms() {
+  sd_check_id "$1"
+  sd_sql "WITH RECURSIVE t(id) AS (SELECT id FROM session_v2 WHERE parent_id = '$1'
+            UNION ALL SELECT s.id FROM session_v2 s JOIN t ON s.parent_id = t.id)
+          SELECT COALESCE(MAX(s.time_created), 0) FROM session_v2 s JOIN t ON s.id = t.id
+          WHERE s.agent NOT IN ('orchestrator', 'main');"
+}
+
+# sd_models_violations: reads "provider/model#variant" lines on stdin, prints those the allowlist forbids
+sd_models_violations() {
+  python3 -I - "$SD_MODELS_FILE" <<'PY'
+import json, sys
+allowed = json.load(open(sys.argv[1])).get("models", {})
+for line in sys.stdin:
+    ref = line.strip()
+    if not ref:
+        continue
+    base, _, variant = ref.partition("#")
+    entry = allowed.get(base)
+    efforts = (entry or {}).get("efforts", [])
+    if entry is None or (variant and variant != "default" and variant not in efforts):
+        print(ref)
+PY
+}
+
+# ---- running main -----------------------------------------------------------
+
+sd_now_ms() { date +%s%3N; }
+
+# sd_run_main PROMPT [extra opencode run args...]
+# Runs main in the scratch work dir. Sets SD_OUT (jsonl), SD_RC, SD_SECS, SD_ROOT.
+sd_run_main() {
+  local prompt="$1"
+  shift
+  SD_RUN_N=$((SD_RUN_N + 1))
+  SD_OUT="$SD_SCRATCH/run$SD_RUN_N.jsonl"
+  local conn=(--standalone)
+  if [ -n "$SD_SERVER_URL" ]; then
+    conn=(--server "$SD_SERVER_URL")
+  fi
+  local start
+  start="$(date +%s)"
+  SD_RC=0
+  (
+    cd -- "$SD_WORK" || exit 1
+    export OPENCODE_PASSWORD="$SD_SERVER_PW"
+    [ -n "$SD_SERVER_PW" ] || unset OPENCODE_PASSWORD
+    exec timeout -s INT -k 20 "$SD_TIMEOUT" \
+      env -u ACME_WEATHER_KEY -u ACME_MAPS_KEY \
+      opencode run "${conn[@]}" --archived --auto --agent main --format json \
+      --title "$SD_TITLE" "$@" "$prompt"
+  ) > "$SD_OUT" 2> "$SD_SCRATCH/run$SD_RUN_N.err" || SD_RC=$?
+  SD_SECS=$(($(date +%s) - start))
+  SD_ROOT="$(sd_root_of "$SD_OUT")"
+  if [ -n "$SD_ROOT" ]; then
+    sd_register_root "$SD_ROOT"
+  fi
+  sd_log "   run $SD_RUN_N: exit $SD_RC in ${SD_SECS}s, root ${SD_ROOT:-none}"
+}
+
+# sd_root_of JSONL: the session id of the first event
+sd_root_of() {
+  python3 -I - "$1" <<'PY'
+import json, sys
+for line in open(sys.argv[1], errors="replace"):
+    try:
+        print(json.loads(line)["sessionID"])
+        break
+    except (ValueError, KeyError):
+        continue
+PY
+}
+
+sd_register_root() {
+  local id
+  for id in "${SD_ROOTS[@]:-}"; do
+    [ "$id" != "$1" ] || return 0
+  done
+  SD_ROOTS+=("$1")
+}
+
+# sd_texts JSONL: main's text events as "timestamp<TAB>text with newlines as \n", one per line
+sd_texts() {
+  python3 -I - "$1" <<'PY'
+import json, sys
+for line in open(sys.argv[1], errors="replace"):
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        continue
+    if ev.get("type") != "text":
+        continue
+    text = (ev.get("part") or {}).get("text", "")
+    if text.strip():
+        print("%s\t%s" % (ev.get("timestamp", 0), text.replace("\n", "\\n")))
+PY
+}
+# sd_text_only JSONL: only the texts, no timestamps
+sd_text_only() { sd_texts "$1" | cut -f2-; }
+sd_text_count() { sd_texts "$1" | wc -l | tr -d ' '; }
+# sd_all_text JSONL...: every text event of the given runs, newlines restored
+sd_all_text() {
+  local f
+  for f in "$@"; do sd_text_only "$f"; done | sed 's/\\n/\n/g'
+}
+# sd_key_ts JSONL KEY: timestamps (ms) of main text events that mention KEY
+sd_key_ts() { sd_texts "$1" | awk -F'\t' -v k="$2" 'index($2, k) { print $1 }'; }
+# sd_midrun_key_ts ROOT JSONL KEY: those timestamps that fall before the last worker finished
+# (main relays an ACTION mid-run; its wording is not fixed, so match on the key)
+sd_midrun_key_ts() {
+  local done_ms
+  done_ms="$(sd_last_done_ms "$1")"
+  sd_key_ts "$2" "$3" | awk -v d="$done_ms" '$1 < d'
+}
+
+# ---- assertions -------------------------------------------------------------
+
+sd_ok() { printf '  ok:   %s\n' "$1"; }
+sd_bad() {
+  printf '  FAIL: %s\n' "$1"
+  [ -z "${2:-}" ] || printf '        evidence: %s\n' "$2"
+  SD_FAILS=$((SD_FAILS + 1))
+}
+# sd_assert DESC EVIDENCE CMD...   (passes when CMD succeeds)
+sd_assert() {
+  local desc="$1" evidence="$2"
+  shift 2
+  if "$@"; then sd_ok "$desc"; else sd_bad "$desc" "$evidence"; fi
+}
+sd_assert_eq() { # DESC EXPECTED ACTUAL
+  if [ "$2" = "$3" ]; then sd_ok "$1 (= $3)"; else sd_bad "$1" "expected '$2', got '$3'"; fi
+}
+sd_assert_ge() { # DESC MIN ACTUAL
+  if [ "$3" -ge "$2" ] 2> /dev/null; then sd_ok "$1 (= $3, min $2)"; else sd_bad "$1" "expected >= $2, got '$3'"; fi
+}
+sd_assert_le() { # DESC MAX ACTUAL
+  if [ "$3" -le "$2" ] 2> /dev/null; then sd_ok "$1 (= $3, max $2)"; else sd_bad "$1" "expected <= $2, got '$3'"; fi
+}
+sd_assert_match() { # DESC REGEX TEXT   (case-insensitive extended regex)
+  if printf '%s\n' "$3" | grep -Eiq -- "$2"; then sd_ok "$1"; else sd_bad "$1" "no match for /$2/ in: $(printf '%s' "$3" | head -c 400)"; fi
+}
+sd_assert_nomatch() { # DESC REGEX TEXT
+  if printf '%s\n' "$3" | grep -Eiq -- "$2"; then sd_bad "$1" "unexpected match for /$2/ in: $(printf '%s' "$3" | head -c 400)"; else sd_ok "$1"; fi
+}
+sd_assert_file() { # DESC PATH
+  if [ -s "$2" ]; then sd_ok "$1"; else sd_bad "$1" "missing or empty: $2"; fi
+}
+sd_assert_nofile() { # DESC PATH
+  if [ ! -e "$2" ]; then sd_ok "$1"; else sd_bad "$1" "exists: $2"; fi
+}
+
+# Checks every case shares.
+sd_assert_run_finished() {
+  sd_assert_eq "opencode run exited 0" 0 "$SD_RC"
+  sd_assert "a root session was created" "no sessionID in $SD_OUT" test -n "$SD_ROOT"
+}
+# sd_assert_main_is_quiet ROOT: main used no tool except subagent
+sd_assert_main_only_delegates() {
+  local bad
+  bad="$(sd_tool_calls "$1" | awk '$1 != "subagent" { print $1 }' | sort -u | tr '\n' ' ')"
+  sd_assert_eq "main used only the subagent tool" "" "$bad"
+}
+sd_assert_no_progress_text() { # JSONL...
+  sd_assert_nomatch "main shows no progress or status chatter" \
+    'PROGRESS|still running|in progress|dispatched|working on it|workers? (is|are) (running|working)' \
+    "$(sd_all_text "$@")"
+}
+
+sd_finish() {
+  if [ "$SD_FAILS" -eq 0 ]; then
+    printf 'PASS %s\n' "$SD_CASE"
+    return 0
+  fi
+  printf 'FAIL %s (%d failed checks)\n' "$SD_CASE" "$SD_FAILS"
+  [ -z "${SD_KEEP:-}" ] || sd_log "kept scratch for inspection: $SD_SCRATCH"
+  return 1
+}
+
+# ---- private server (cases 9 and 13) ---------------------------------------
+
+# sd_server_start [CONFIG_DIR]: `opencode serve` on a free port, password from a random string.
+sd_server_start() {
+  local cfg="${1:-$SD_CONFIG_DIR}" port
+  port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  SD_SERVER_PW="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
+  SD_SERVER_URL="http://127.0.0.1:$port"
+  (
+    cd -- "$SD_WORK" || exit 1
+    OPENCODE_PASSWORD="$SD_SERVER_PW" OPENCODE_CONFIG_DIR="$cfg" \
+      setsid nohup opencode serve --hostname 127.0.0.1 --port "$port" \
+      > "$SD_SCRATCH/server.log" 2>&1 < /dev/null &
+    echo $! > "$SD_SCRATCH/server.pid"
+  )
+  SD_PIDS+=("$(cat "$SD_SCRATCH/server.pid")")
+  local i
+  for i in $(seq 1 40); do
+    if [ "$(sd_http GET /api/session/active -o /dev/null -w '%{http_code}')" = 200 ]; then
+      sd_log "   server up on port $port (pid ${SD_PIDS[-1]})"
+      return 0
+    fi
+    sleep 1
+  done
+  sd_die "server did not come up; see $SD_SCRATCH/server.log"
+}
+
+# sd_http METHOD PATH [curl args...]
+sd_http() {
+  local method="$1" path="$2"
+  shift 2
+  curl -sS -X "$method" -u "opencode:$SD_SERVER_PW" "$@" "$SD_SERVER_URL$path" 2> /dev/null || true
+}
+
+# sd_start_run_bg PROMPT: `opencode run` against the private server in the background.
+# Sets SD_RUN_PID, SD_OUT. Wait for the root with sd_wait_root.
+sd_start_run_bg() {
+  SD_RUN_N=$((SD_RUN_N + 1))
+  SD_OUT="$SD_SCRATCH/run$SD_RUN_N.jsonl"
+  (
+    cd -- "$SD_WORK" || exit 1
+    OPENCODE_PASSWORD="$SD_SERVER_PW" \
+      setsid nohup timeout -s INT -k 20 "$SD_TIMEOUT" \
+      env -u ACME_WEATHER_KEY -u ACME_MAPS_KEY \
+      opencode run --server "$SD_SERVER_URL" --archived --auto --agent main --format json \
+      --title "$SD_TITLE" "$1" > "$SD_OUT" 2> "$SD_SCRATCH/run$SD_RUN_N.err" < /dev/null &
+    echo $! > "$SD_SCRATCH/run.pid"
+  )
+  SD_RUN_PID="$(cat "$SD_SCRATCH/run.pid")"
+  SD_PIDS+=("$SD_RUN_PID")
+}
+
+# sd_wait_until SECONDS DESC CMD...: bounded wait for a condition inside a case
+sd_wait_until() {
+  local limit="$1" desc="$2" i
+  shift 2
+  for ((i = 0; i < limit; i += 2)); do
+    if "$@"; then return 0; fi
+    sleep 2
+  done
+  sd_log "   timed out waiting for: $desc"
+  return 1
+}
+
+sd_root_ready() {
+  SD_ROOT="$(sd_root_of "$SD_OUT")"
+  [ -n "$SD_ROOT" ] && sd_register_root "$SD_ROOT"
+  [ -n "$SD_ROOT" ]
+}
+
+# ---- cleanup ----------------------------------------------------------------
+
+sd_cleanup() {
+  local rc=$?
+  trap - EXIT
+  local pid id
+  for pid in "${SD_PIDS[@]:-}"; do
+    [ -n "$pid" ] || continue
+    kill -INT "$pid" 2> /dev/null || true
+  done
+  sleep 1
+  for pid in "${SD_PIDS[@]:-}"; do
+    [ -n "$pid" ] || continue
+    kill "$pid" 2> /dev/null || true
+  done
+  # Roots we saw, plus any root session carrying this case's title.
+  local found
+  found="$(sd_sql "SELECT id FROM session_v2 WHERE parent_id IS NULL AND title = '$SD_TITLE';" 2> /dev/null || true)"
+  local seen=" "
+  for id in "${SD_ROOTS[@]:-}" $found; do
+    [[ "$id" =~ ^ses_[A-Za-z0-9]+$ ]] || continue
+    case "$seen" in *" $id "*) continue ;; esac
+    seen="$seen$id "
+    opencode session delete "$id" --standalone > /dev/null 2>&1 \
+      || sd_log "WARN: could not delete session $id"
+  done
+  if [ -z "${SD_KEEP:-}" ] || [ "$SD_FAILS" -eq 0 ]; then
+    rm -rf -- "$SD_SCRATCH"
+  fi
+  exit "$rc"
+}
