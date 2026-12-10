@@ -168,6 +168,7 @@ Trade-off: on non-Claude models, the model-specific base prompt and its tool gui
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | `bun test` for the plugins |
 | `tests/installer/smoke.sh` | Installer smoke test in a temp dir |
+| `tests/live/` | Live suite: 13 end-to-end cases against a real OpenCode |
 
 ## How it works
 
@@ -209,19 +210,24 @@ ACTION dedupe survives a plugin reload and a restart. A plugin file edit reloads
 ```sh
 bun test tests/unit            # 27 tests: allowlist, ACTION dedupe, cascade
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
-shellcheck install.sh tests/installer/smoke.sh
+bunx shellcheck install.sh tests/installer/smoke.sh tests/live/*.sh
+tests/live/run-all.sh          # 13 live cases, real LLM calls (see below)
 ```
 
-Manual live runs on OpenCode v2.4.5 against a real install: **13 of 13 pass.** Six failed first and were fixed in the prompts and plugins. The live run scripts are not part of this repo.
+The live suite is in [tests/live](tests/live/README.md): one script per case, with a shared helper library, a runner and a README with requirements and cost. It makes real LLM calls (about 1 to 4 minutes per case), so point it at a throwaway `OPENCODE_CONFIG_DIR`.
+
+For v0.1.0, cases 1 (happy path), 2 (ACTION mid-run) and 6 (forbidden model) were run through these scripts on OpenCode 2.4.5 and pass. The other ten were checked by hand on 2.4.5 before the scripts existed and are now scripted, but not yet re-run through the scripts.
+
+Hand-run results on OpenCode v2.4.5 against a real install: 13 of 13 passed. Six failed first and were fixed in the prompts and plugins.
 
 | # | Case | Notes |
 |---|---|---|
-| 1 | Happy path, 3 units | Fixed: orchestrator shell denied, one worker per unit |
-| 2 | ACTION mid-run | Fixed: main relays actions without status |
+| 1 | Happy path, 3 units | Fixed: orchestrator shell denied, one worker per unit. Scripted run: pass |
+| 2 | ACTION mid-run | Fixed: main relays actions without status. Scripted run: pass |
 | 3 | Two ACTIONs | Fixed: send every new ACTION, not only the last turn's |
 | 4 | Answer to ACTION | Same orchestrator session, work resumes |
 | 5 | Worker failure | Clean report, no hang |
-| 6 | Forbidden model | Blocked by the allowlist, reported once |
+| 6 | Forbidden model | Blocked by the allowlist, reported once. Scripted run: pass |
 | 7 | Trivial question | Answered directly, no tools |
 | 8 | Related vs unrelated follow-up | Fixed: reuse via sessionID, new orchestrator for unrelated |
 | 9 | Interrupt | Fixed: cascade plugin, workers stop within 0.2 s |
