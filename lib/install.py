@@ -161,14 +161,32 @@ def menu_lines(doc):
     return "\n".join(lines)
 
 
+class _Tty:
+    """The controlling terminal, so prompts work even when stdout is piped."""
+
+    def __init__(self):
+        self._in = open("/dev/tty", "r")
+        self._out = open("/dev/tty", "w")
+
+    def write(self, text):
+        self._out.write(text)
+
+    def flush(self):
+        self._out.flush()
+
+    def readline(self):
+        return self._in.readline()
+
+
 def prompt_choose_models(listing_path):
     """Interactive model selection. Returns a models.json dict plus (main, orchestrator) refs."""
     if listing_path and os.path.exists(listing_path):
         available = [l.strip() for l in read_text(listing_path).splitlines() if "/" in l.strip()]
     else:
         available = []
-    tty = open("/dev/tty", "r+") if os.access("/dev/tty", os.R_OK | os.W_OK) else None
-    if tty is None:
+    try:
+        tty = _Tty()
+    except OSError:
         raise Refuse("No models given and no terminal to ask on. Use --models, --models-file or an existing models.json.")
 
     def ask(q, default=""):
