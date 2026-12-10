@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { check, loadAllowlist, modelsPath, parseModels } from "../../plugins/model-allowlist"
+import ModelAllowlistPlugin, { check, loadAllowlist, modelsPath, parseModels } from "../../plugins/model-allowlist"
 import { writeModels } from "./helpers"
 
 const list = parseModels(
@@ -50,6 +50,45 @@ describe("model-allowlist", () => {
       expect(() => check("orchestrator", { model: name }, list)).toThrow(/not allowed/)
       expect(() => check("main", { model: `${name}#low` }, list)).toThrow(/not allowed/)
     }
+  })
+
+  test("a model that is set but not a string is rejected for every agent", () => {
+    for (const model of [5, true, null, {}, ["p/cheap#low"]]) {
+      expect(() => check("main", { model }, list)).toThrow(/must be a string/)
+      expect(() => check("orchestrator", { model }, list)).toThrow(/must be a string/)
+    }
+    expect(() => check("main", { model: undefined }, list)).not.toThrow()
+  })
+
+  test("a call with no agent id is treated as restricted when require_model_for is non-empty", () => {
+    expect(() => check("", {}, list)).toThrow(/must set "model"/)
+    expect(() => check("", { model: "p/cheap" }, list)).toThrow(/needs an effort/)
+    expect(() => check("", { model: "p/cheap#low" }, list)).not.toThrow()
+    const open = parseModels(JSON.stringify({ models: { "p/cheap": { efforts: ["low"] } }, require_model_for: [] }))
+    expect(() => check("", {}, open)).not.toThrow()
+  })
+
+  test("the hook checks subagent calls, and a missing event.agent fails closed", async () => {
+    const path = writeModels({ models: { "p/cheap": { efforts: ["low"] } } })
+    const old = process.env.OPENCODE_CONFIG_DIR
+    process.env.OPENCODE_CONFIG_DIR = path.replace(/\/swarm-delegation\/models\.json$/, "")
+    try {
+      let hook: any
+      await ModelAllowlistPlugin.setup({ tool: { hook: async (_n: string, fn: any) => (hook = fn) } })
+      expect(() => hook({ tool: "subagent", agent: "orchestrator", input: { model: "p/cheap#low" } })).not.toThrow()
+      expect(() => hook({ tool: "subagent", input: {} })).toThrow(/must set "model"/)
+      expect(() => hook({ tool: "subagent", agent: 7, input: {} })).toThrow(/must set "model"/)
+      expect(() => hook({ tool: "subagent", agent: "main", input: { model: 3 } })).toThrow(/must be a string/)
+      expect(() => hook({ tool: "read", input: {} })).not.toThrow()
+    } finally {
+      if (old === undefined) delete process.env.OPENCODE_CONFIG_DIR
+      else process.env.OPENCODE_CONFIG_DIR = old
+    }
+  })
+
+  test("setup throws when the host has no ctx.tool.hook", async () => {
+    await expect(ModelAllowlistPlugin.setup({})).rejects.toThrow(/no ctx\.tool\.hook/)
+    await expect(ModelAllowlistPlugin.setup({ tool: {} })).rejects.toThrow(/refusing to load/)
   })
 
   test("a custom models.json works, including require_model_for", () => {

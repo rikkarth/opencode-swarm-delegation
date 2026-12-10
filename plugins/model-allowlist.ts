@@ -16,7 +16,14 @@
  * A model with an empty or missing `efforts` list takes no variant. Keys starting with "_" are ignored.
  *
  * Permissions only match the agent id, not the model, hence this hook.
- * Codemode agent() is not covered by this hook.
+ * Not covered: Code Mode `agent()` and `llm()` take a model without going through the subagent
+ * tool, so this hook never sees them. Core checks only the `subagent` permission for agent()
+ * (action "subagent", resource = agent id, same as the tool) and nothing for llm(), so no
+ * permission rule can deny them for the orchestrator without also denying the tool.
+ *
+ * A `model` that is set but not a string is rejected for every agent. A call with no agent id is
+ * treated as restricted (fail closed) when `require_model_for` is non-empty. Setup throws if the host has no
+ * `ctx.tool.hook`. The subagent tool has no separate variant input: the variant is part of `model` (`ref#variant`).
  */
 
 import { readFileSync } from "node:fs"
@@ -92,7 +99,12 @@ const reject = (list: Allowlist, why: string): never => {
 
 /** Throws when a subagent call from `agent` with this input is not allowed. */
 export function check(agent: string, input: Record<string, unknown>, list: Allowlist = loadAllowlist()) {
-  const must = list.mustPick.has(agent)
+  // Fail closed: a call with no agent id is treated as restricted whenever any agent is.
+  const must = agent === "" ? list.mustPick.size > 0 : list.mustPick.has(agent)
+  // A model that is set but not a string never reaches the tool as a valid ref: reject it for every agent.
+  if (input.model !== undefined && typeof input.model !== "string") {
+    reject(list, `"model" must be a string (providerID/modelID#variant), got ${input.model === null ? "null" : typeof input.model}.`)
+  }
   const raw = typeof input.model === "string" ? input.model.trim() : ""
   if (raw === "") {
     if (must) reject(list, `Agent "${agent}" must set "model" with an effort variant on every worker.`)
@@ -120,8 +132,13 @@ const ModelAllowlistPlugin = {
   id: "model-allowlist",
 
   async setup(ctx: any) {
-    await ctx?.tool?.hook?.("execute.before", (e: any) => {
+    // Without the hook nothing enforces the allowlist: fail loudly instead of loading as a no-op.
+    if (typeof ctx?.tool?.hook !== "function") {
+      throw new Error("[model-allowlist] the host provides no ctx.tool.hook (execute.before); refusing to load without enforcement.")
+    }
+    await ctx.tool.hook("execute.before", (e: any) => {
       if (!isSubagentTool(e?.tool) || e?.input === null || typeof e?.input !== "object") return
+      // The event always carries `agent` in v2.4.5; a missing one is checked as restricted (see check).
       check(typeof e.agent === "string" ? e.agent : "", e.input)
     })
   },
