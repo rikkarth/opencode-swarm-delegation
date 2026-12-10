@@ -18,7 +18,9 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
+import tempfile
 
 PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
@@ -45,20 +47,70 @@ def chash(value):
 
 
 def read_text(path):
-    with open(path, encoding="utf-8") as fh:
+    # newline="" keeps CRLF files byte-exact, so sha(text) equals the sha of the bytes on disk.
+    with open(path, encoding="utf-8", newline="") as fh:
         return fh.read()
 
 
-def write_text(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp-oct"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+def write_atomic(path, data, default_mode=0o600):
+    """Write through symlinks, atomically, keeping the file's mode.
+
+    The temp file is a fresh mkstemp file in the target's own directory (never a fixed name), the
+    mode is copied from the file being replaced (default_mode for a new file), and the temp file is
+    removed if anything fails before the rename."""
+    target = os.path.realpath(path)
+    folder = os.path.dirname(target)
+    os.makedirs(folder, exist_ok=True)
+    try:
+        mode = stat.S_IMODE(os.stat(target).st_mode)
+    except FileNotFoundError:
+        mode = default_mode
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".swarm-delegation-")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, target)
+        tmp = None
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    return target
 
 
-def stamp():
-    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+def write_text(path, text, default_mode=0o600):
+    return write_atomic(path, text, default_mode)
+
+
+def make_backup(path):
+    """Copy `path` next to itself as <path>.bak-swarm-delegation-<stamp>. Never overwrites a backup:
+    the name has microseconds, and an existing name gets a counter."""
+    ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    n = 0
+    while True:
+        dest = f"{path}.bak-swarm-delegation-{ts}" + (f"-{n}" if n else "")
+        try:
+            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
+        except FileExistsError:
+            n += 1
+    with os.fdopen(fd, "wb") as out, open(path, "rb") as src:
+        shutil.copyfileobj(src, out)
+    shutil.copystat(path, dest)
+    return dest
+
+
+def note_symlink(path):
+    real = os.path.realpath(path)
+    if os.path.islink(path) or real != os.path.abspath(path):
+        say(f"Note: {path} is a symlink to {real}: writing through to the target; the link stays a link.")
 
 
 def unified(old, new, name):
@@ -460,7 +512,6 @@ def cmd_install(args):
         return 0
 
     # ---- apply: conflicts accepted -> overwrite our owned keys
-    ts = stamp()
     if conflicts:
         if "default_agent" not in added:
             new["default_agent"] = rendered["default_agent"]
@@ -477,12 +528,12 @@ def cmd_install(args):
     written_sha = prev.get("config", {}).get("written_sha")
     if config_changed or conflicts:
         if cfg_text is not None:
-            this_backup = f"{cfg_path}.bak-swarm-delegation-{ts}"
-            shutil.copy2(cfg_path, this_backup)
+            this_backup = make_backup(cfg_path)
             say(f"\nBackup: {this_backup}")
             # The first backup is the pre-install original; uninstall restores it if nothing else changed.
             if not backup or not os.path.exists(backup):
                 backup = this_backup
+        note_symlink(cfg_path)
         write_text(cfg_path, new_text)
         written_sha = sha(new_text)
 
@@ -496,10 +547,8 @@ def cmd_install(args):
                 files_rec[rel] = sha(content)
             continue
         if action in ("update", "overwrite") and os.path.exists(dest):
-            shutil.copy2(dest, f"{dest}.bak-swarm-delegation-{ts}")
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        with open(dest, "wb") as fh:
-            fh.write(content)
+            make_backup(dest)
+        write_atomic(dest, content, 0o644)
         files_rec[rel] = sha(content)
 
     created_cfg = prev.get("config", {}).get("created_file", False) or cfg_text is None
@@ -520,7 +569,7 @@ def cmd_install(args):
         },
         "files": files_rec,
     }
-    write_text(mpath, dump(manifest_new))
+    write_atomic(mpath, dump(manifest_new), 0o644)
     say(f"Manifest: {mpath}")
     say("\nInstalled.")
     return 0
@@ -607,9 +656,9 @@ def cmd_uninstall(args):
     if remove_cfg_file:
         os.remove(cfg_path)
     elif new != data:
-        backup = f"{cfg_path}.bak-swarm-delegation-{stamp()}"
-        shutil.copy2(cfg_path, backup)
+        backup = make_backup(cfg_path)
         say(f"\nBackup: {backup}")
+        note_symlink(cfg_path)
         write_text(cfg_path, new_text)
     for f in remove_files:
         os.remove(f)
