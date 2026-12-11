@@ -14,7 +14,7 @@ sd_assert_run_finished
 sd_assert_file "long.txt written" "$SD_WORK/long.txt"
 sd_assert_ge "the run took at least the sleep (s)" 150 "$SD_SECS"
 sd_log "   main texts: $(sd_text_only "$SD_OUT" | head -c 800)"
-sd_assert_le "main sent at most an ack and one final" 3 "$(sd_text_count "$SD_OUT")"
+sd_assert_le "main sent at most an acknowledgement and one final" 3 "$(sd_text_count "$SD_OUT")"
 sd_assert_no_progress_text "$SD_OUT"
 sd_assert_nomatch "nothing timed out" 'timed out|timeout' "$(sd_all_text "$SD_OUT")"
 sd_finish

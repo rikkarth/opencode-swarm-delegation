@@ -4,7 +4,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # shellcheck source=/dev/null
 . ./lib.sh
 # Case 1: three independent units -> three parallel workers on allowed models.
-# Expect: main = one short ack + final; orchestrator never writes or runs shell itself.
+# Expect: main = one short acknowledgement + final; orchestrator never writes or runs shell itself.
 sd_init 01-happy-path
 
 sd_run_main "Create three files in the current directory, as three independent units of work: a.txt containing the word alpha, b.txt containing the word bravo, c.txt containing the word charlie. Then tell me when they exist."
@@ -34,7 +34,7 @@ sd_assert_main_only_delegates "$SD_ROOT"
 
 ntext="$(sd_text_count "$SD_OUT")"
 sd_log "   main texts ($ntext): $(sd_text_only "$SD_OUT" | head -c 600)"
-sd_assert_le "main sent at most an ack, one final and no more" 3 "$ntext"
+sd_assert_le "main sent at most an acknowledgement, one final and no more" 3 "$ntext"
 sd_assert_ge "main sent at least a final" 1 "$ntext"
 first_len="$(sd_text_only "$SD_OUT" | head -n1 | wc -c | tr -d ' ')"
 if [ "$ntext" -ge 2 ]; then
