@@ -40,7 +40,7 @@ flowchart LR
     M -->|"ack, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent and the `default_agent`. It answers a request itself only if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement (a lookup, not a review or a diagnosis). Example: "List open PRs and their status". A pure question that needs no tool is also answered directly. `main` gives a direct answer in one message, with no acknowledgement. If `main` is in doubt, or if it reaches 3 tool calls and is not done, it sends the task to an orchestrator with what it found. All other requests go to an orchestrator.
+- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends one request to one orchestrator, also if the request has several independent units. It answers a request itself only if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement (a lookup, not a review or a diagnosis). Example: "List open PRs and their status". A pure question that needs no tool is also answered directly. `main` gives a direct answer in one message, with no acknowledgement. If `main` is in doubt, or if it reaches 3 tool calls and is not done, it sends the task to an orchestrator with what it found. All other requests go to an orchestrator.
 - **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. Then it verifies the results and reports one time.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents.
 
@@ -216,7 +216,15 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 
 ## Known limits
 
-- **Prompts control most of the behaviour.** The prompts ask for these behaviours, but nothing enforces them: `main` stays silent about progress, `main` sends one short acknowledgement, `main` speaks as one assistant (it does not name workers), the orchestrator selects a model, and the orchestrator sends the ACTION first. These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
+- **Prompts control most of the behaviour.** The prompts ask for these behaviours, but nothing enforces them.
+  - `main` stays silent about progress.
+  - `main` sends one short acknowledgement.
+  - `main` speaks as one assistant. It does not name workers.
+  - `main` sends one request to one orchestrator.
+  - The orchestrator selects a model.
+  - The orchestrator sends the ACTION first.
+
+  These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
 - **Codemode `agent()` and `llm()` skip the allowlist.** The plugin checks only the subagent tool. This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
 - **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.
