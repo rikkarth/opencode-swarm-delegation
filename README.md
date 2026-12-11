@@ -26,7 +26,7 @@ With this setup, `main` shows only these items:
 
 Worker output, progress lines and retries stay between the orchestrator and its workers.
 
-`main` also speaks as one assistant. It writes in the first person ("I checked ...", "I found ...", "I ran ..."). It reports the work as its own. It does not write "the subagent", "the worker" or "the orchestrator", and it does not show session IDs. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work, or if it matters to a decision.
+`main` also speaks as one assistant. It writes in the first person ("I checked ...", "I found ...", "I ran ..."). It reports the work as its own. It does not write "the subagent", "the worker" or "the orchestrator", and it does not show session IDs. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work.
 
 ```mermaid
 flowchart LR

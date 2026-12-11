@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Review fixes, round 3.
+
+- The exception in the "speak as one assistant" rule of `main` is smaller. `main` now names who did the work only if you ask how it did the work. Before, it also named them "if it matters to a decision". That wording was too open. Failures stay covered by the rule "In every case, write 'I could not verify X', not 'the worker failed'".
+
 Review fixes, round 2.
 
 - `main` cannot edit files. The `edit` permission of `main` is denied. In OpenCode v2.4.5, this covers the edit, write and patch tools. `main` keeps its read tools for quick answers.
@@ -15,7 +19,7 @@ Review fixes, round 2.
 
 Main speaks as one assistant.
 
-- `main` writes every reply to you in the first person, as its own work ("I checked ...", "I found ...", "I ran ..."). Before, a reply could say "The subagent checked ...". Now `main` does not write "the subagent", "the worker", "the orchestrator", "I delegated" or a session ID. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work, or if it matters to a decision. In every case, it writes "I could not verify X", not "the worker failed". An acknowledgement never names a worker. The example "Thanks, passing that on." is now "Thanks, continuing."
+- `main` writes every reply to you in the first person, as its own work ("I checked ...", "I found ...", "I ran ..."). Before, a reply could say "The subagent checked ...". Now `main` does not write "the subagent", "the worker", "the orchestrator", "I delegated" or a session ID. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work. In every case, it writes "I could not verify X", not "the worker failed". An acknowledgement never names a worker. The example "Thanks, passing that on." is now "Thanks, continuing."
 - The orchestrator writes its final report so that `main` can pass it on as its own work. The report states what the orchestrator checked and the evidence. It does not say who did which part.
 - The orchestrator writes each ACTION so that `main` can pass it on as its own words. It states what you must do and why, and it does not name a worker.
 - `main` describes a tool error in its own words. It never quotes tool or plugin error text that names a subagent, an orchestrator, a session or a plugin.
