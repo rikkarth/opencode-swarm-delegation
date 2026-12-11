@@ -1,6 +1,6 @@
 # Live test suite
 
-This suite has 14 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check: what `main` says, which models the workers use, and what the plugins do to a tree of sessions that runs.
+This suite has 15 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check: what `main` says, which models the workers use, and what the plugins do to a tree of sessions that runs.
 
 > **`--auto` warning.** Each case runs `opencode run --auto`. This command approves each tool call that is not explicitly denied. Real models then do actions on the machine without a prompt. For this reason, the scripts do not run unless `OPENCODE_CONFIG_DIR` points to a throwaway install. To accept a run on your real config, set `SD_ALLOW_REAL_CONFIG=1`.
 
@@ -27,7 +27,7 @@ This suite has 14 end-to-end cases. They drive a real OpenCode with the swarm-de
 
 ```sh
 tests/live/01-happy-path.sh              # one case
-tests/live/run-all.sh                    # all 14, with a summary
+tests/live/run-all.sh                    # all 15, with a summary
 tests/live/run-all.sh --fast             # skip the slow cases (9, 11, 13)
 tests/live/run-all.sh --no-advanced      # skip the private-server cases (9, 13)
 tests/live/run-all.sh 01 02 06           # only these
@@ -81,6 +81,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 12 | `12-build-spawns-general.sh` | The built-in `build` agent can still start a `general` subagent |
 | 13 | `13-action-dedupe-reload.sh` | Slow, advanced. An ACTION gets to main one time, also when the plugin reloads during the run |
 | 14 | `14-quick-answer.sh` | A quick read-only lookup ("List open PRs and their status"). Main answers in one message with 1 to 3 tool calls. No orchestrator, no child sessions, no acknowledgement. Needs `gh` with a login. Set `SD_QUICK_REPO=owner/name` to use another repo |
+| 15 | `15-one-voice.sh` | Two files to summarise. Both outputs exist. The text of main has no match for `subagent`, `sub-agent`, `worker`, `orchestrator`, `delegat`, `ses_…`, `handed` or `background`. Main reports the work as its own |
 
 ## Known flakiness
 
