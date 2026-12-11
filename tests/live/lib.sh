@@ -80,8 +80,10 @@ sd_tool_calls() {
   sd_sql "SELECT json_extract(data, '\$.name') || ' ' || COALESCE(json_extract(data, '\$.state.status'), '?')
           FROM session_part WHERE session_id = '$1' AND type = 'tool' ORDER BY time_created;"
 }
-# sd_tool_errors SESSION: error text of failed tool parts
+# sd_tool_errors SESSION: error text of failed tool parts. An empty id gives empty output
+# (for example, no orchestrator session exists), so that the caller's assertion fails cleanly.
 sd_tool_errors() {
+  [ -n "${1:-}" ] || return 0
   sd_check_id "$1"
   sd_sql "SELECT json_remove(json_extract(data, '\$.state'), '\$.input') FROM session_part
           WHERE session_id = '$1' AND type = 'tool' AND json_extract(data, '\$.state.status') = 'error';"
