@@ -51,7 +51,7 @@ Environment variables:
 
 - **Run main.** `opencode run --standalone --archived --auto --agent main --format json --title sd-<case>`, from a scratch work dir. `--standalone` gives a private server that uses `OPENCODE_CONFIG_DIR`. `--archived` keeps the sessions out of your session list.
 - **The text of main.** The scripts read it from the jsonl events (`type: text`).
-- **The progress check.** `sd_assert_no_progress_text` looks for status chatter in the texts of main: `PROGRESS`, "still running", "still waiting", "still working", "in progress", "dispatched" and "workers are running". The phrase "working on it" is allowed only in the first text of a run that has a second text. The phrases "still waiting on you" and "still waiting for you" are not progress. They are a correct final result, because they tell the user that the user must act. The check removes them from every text after the first one before it looks for chatter. The match is case-insensitive.
+- **The progress check.** `sd_assert_no_progress_text` looks for status chatter in the texts of main. The patterns are `PROGRESS`, "still running", "still waiting", "still working", "in progress", "dispatched" and "workers are running". The phrase "working on it" is allowed only in the first text of a run that has a second text. The phrases "still waiting on you" and "still waiting for you" are not progress. They are a correct final result, because they tell the user that the user must act. The check removes them from every text after the first one before it looks for chatter. The match is case-insensitive.
 - **The tree.** The scripts do read-only queries on the OpenCode session DB. The path of the DB comes from `opencode debug paths` (the `db` line). The scripts do not hard-code it. Tables: `session_v2` (id, parent_id, agent, model, title), `session_message`, `session_part` (tool calls and their errors).
 - **Cleanup.** An `EXIT` trap does the cleanup:
   - It deletes the sessions of the case with `opencode session delete`. The children go with the root.
@@ -73,7 +73,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 3 | `03-two-actions.sh` | Two ACTIONs (two keys) both arrive during the run, each one time |
 | 4 | `04-answer-to-action.sh` | An answer with `-s <root>` continues the same single orchestrator. The file is written. No repeated ACTION |
 | 5 | `05-worker-failure.sh` | Missing file: a clean report to main, no hang |
-| 6 | `06-forbidden-model.sh` | The allowlist rejects the call that names the forbidden model. The call is either the subagent call of main (then no orchestrator exists) or the worker call of the orchestrator. Both are correct. The check needs a `[model-allowlist]` error in a tool part, no worker on that model, no output file, and a text of main that names the model as not allowed |
+| 6 | `06-forbidden-model.sh` | The allowlist rejects the call that names the forbidden model. The call is either the subagent call of main (then no orchestrator exists) or the worker call of the orchestrator. Both are correct. The check needs a `[model-allowlist]` error in a tool part. It needs no worker and no orchestrator on that model, and no output file. The text of main must name the model and match a loose pattern (for example "not allowed", "cannot", "unable", "rejected", "blocked" or "forbidden"). The check does not prove that main states the reason |
 | 7 | `07-trivial-question.sh` | Main answers directly. No tool calls, no child sessions |
 | 8 | `08-followups.sh` | A related follow-up uses the same orchestrator again. An unrelated follow-up starts a second orchestrator |
 | 9 | `09-interrupt-cascade.sh` | Slow, advanced. An interrupt of the orchestrator stops its workers. No orphans, no new workers |
@@ -88,6 +88,6 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 
 - Cases 2, 3, 4 and 13 need the orchestrator to send an ACTION. If a run does not send an ACTION, the first check fails. Run the case again.
 - Case 15 catches the old behaviour (one orchestrator for each file) only some of the time. A pass does not prove a prompt change. Run the case several times when you judge a prompt change.
-- Case 6 accepts a rejection at the subagent call of `main` or at the worker call of the orchestrator. Before, it expected only the worker call, and it failed 40 to 60 percent of the runs when `main` put the forbidden model on its own orchestrator call.
+- Case 6 accepts a rejection at the subagent call of `main` or at the worker call of the orchestrator. Before, it expected only the worker call. It failed 40 to 60 percent of the runs when `main` put the forbidden model on its own orchestrator call.
 - Cases 9 and 13 query the DB in a loop with a maximum wait. A slow machine can need a larger `SD_TIMEOUT`.
 - The `ok` and `FAIL` checks on the replies of main use loose regexes (for example "cannot", "not allowed"). A model that uses unusual words can make these checks fail.

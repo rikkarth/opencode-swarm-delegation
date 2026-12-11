@@ -272,7 +272,7 @@ The table lists the 15 cases. If a case failed during development, the note tell
 | 3 | Two ACTIONs | Fixed: send every new ACTION, not only the ACTIONs of the last turn |
 | 4 | Answer to ACTION | Same orchestrator session, work continues |
 | 5 | Worker failure | Clean report, no hang |
-| 6 | Forbidden model | Blocked by the allowlist, reported one time. Scripted run: pass |
+| 6 | Forbidden model | Blocked by the allowlist. Main says that the model is not allowed. Scripted run: pass |
 | 7 | Trivial question | Answered directly, no tools. Scripted run: pass |
 | 8 | Related and unrelated follow-up | Fixed: reuse through sessionID, new orchestrator for an unrelated follow-up |
 | 9 | Interrupt | Fixed: cascade plugin, workers stop in 0.2 s |
