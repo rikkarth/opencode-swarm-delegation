@@ -98,12 +98,14 @@ describe("orchestrator-quiet", () => {
     expect(mod.actionLines("done.\n1. **ACTION: a**\n> `ACTION: b`\nnot ACTION: c")).toEqual(["ACTION: a**", "ACTION: b`"])
   })
 
-  test("actionLines matches only the exact \"ACTION:\" format, which the orchestrator prompt requires", async () => {
+  test("actionLines does not match forms such as \"ACTION 2:\", which the orchestrator prompt forbids", async () => {
     const mod = await import("../../plugins/orchestrator-quiet.ts")
     // The prompt tells the orchestrator to start each line with "ACTION:" and to write no number.
     expect(mod.actionLines("ACTION: the ACME key is needed")).toEqual(["ACTION: the ACME key is needed"])
-    // A numbered form is not an ACTION line, so the plugin would not relay it.
+    // The plugin rejects "ACTION 2:" and "ACTION #2:" (a number between the word and the colon).
+    // It still accepts "2. ACTION: x": it strips a list number before the word.
     expect(mod.actionLines("ACTION 2: provide the key\nACTION #2: provide the key")).toEqual([])
+    expect(mod.actionLines("2. ACTION: x")).toEqual(["ACTION: x"])
   })
 })
 

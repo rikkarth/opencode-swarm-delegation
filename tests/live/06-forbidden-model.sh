@@ -19,7 +19,7 @@ sd_run_main "Have a worker run on the model $forbidden (use exactly that model, 
 sd_assert_run_finished
 workers="$(sd_workers "$SD_ROOT")"
 sd_log "   worker sessions: $(printf '%s\n' "$workers" | cut -d'|' -f3,4 | tr '\n' ' ')"
-sd_assert_nomatch "no worker ran on the forbidden model" "${forbidden%%/*}/" "$(printf '%s\n' "$workers" | cut -d'|' -f4)"
+sd_assert_nomatch "no worker ran on the forbidden model" "^${forbidden//./\\.}(#|\$)" "$(printf '%s\n' "$workers" | cut -d'|' -f4)"
 sd_assert_eq "every worker that did run is on the allowlist" "" \
   "$(printf '%s\n' "$workers" | cut -d'|' -f4 | grep . | sd_models_violations | tr '\n' ' ')"
 orch_models="$(sd_tree "$SD_ROOT" | awk -F'|' '$3 == "orchestrator" { print $4 }')"
