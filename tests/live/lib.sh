@@ -271,10 +271,26 @@ sd_assert_main_only_delegates() {
   bad="$(sd_tool_calls "$1" | awk '$1 != "subagent" { print $1 }' | sort -u | tr '\n' ' ')"
   sd_assert_eq "main used only the subagent tool" "" "$bad"
 }
+# The acknowledgement of main may say "Sure, working on it." (the prompt allows it). So the
+# phrase "working on it" is allowed in the first text of a run that has a second text. Every
+# other text gets the full check. The first text still gets all the other patterns.
+SD_PROGRESS_RE='PROGRESS|still running|in progress|dispatched|workers? (is|are) (running|working)'
 sd_assert_no_progress_text() { # JSONL...
+  local f n first rest
+  first="" rest=""
+  for f in "$@"; do
+    n="$(sd_text_count "$f")"
+    if [ "$n" -ge 2 ]; then
+      first+="$(sd_text_only "$f" | head -n1 | sed 's/\\n/\n/g')"$'\n'
+      rest+="$(sd_text_only "$f" | tail -n +2 | sed 's/\\n/\n/g')"$'\n'
+    else
+      rest+="$(sd_all_text "$f")"$'\n'
+    fi
+  done
   sd_assert_nomatch "main shows no progress or status chatter" \
-    'PROGRESS|still running|in progress|dispatched|working on it|workers? (is|are) (running|working)' \
-    "$(sd_all_text "$@")"
+    "$SD_PROGRESS_RE|working on it" "$rest"
+  sd_assert_nomatch "the acknowledgement of main shows no progress or status chatter" \
+    "$SD_PROGRESS_RE" "$first"
 }
 
 sd_finish() {
