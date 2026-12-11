@@ -442,7 +442,7 @@
     <ul>
       <li><b>Idle main: an interrupt does not get to the tree</b> (session/execution.ts:112-118). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
       <li><b>Browser tools</b> come from the attached desktop app. Subagents also get them, but only while the app is attached. Headless <code>opencode run</code> does not have them.</li>
-      <li><b>Prompts control most behaviour.</b> The prompts ask for these items, but nothing enforces them: the silence of main, one short acknowledgement, one voice, one orchestrator for each request, the model choice, and ACTION first. The rule that main does no file work also depends on the prompt, because a shell command can still change a file.</li>
+      <li><b>Prompts control most behaviour</b> (nothing enforces it): silence, one acknowledgement, one voice, one orchestrator for each request, no file work in main, the model choice, ACTION first.</li>
       <li class="soft">Restart dedupe: only unit tests. We did a live test of a plugin reload.</li>
       <li class="soft"><code>subagent_depth</code> is an experimental key.</li>
       <li class="soft">Codemode <code>agent()</code> and <code>llm()</code> skip the allowlist. A permission cannot block them without a deny of <code>execute</code>.</li>
