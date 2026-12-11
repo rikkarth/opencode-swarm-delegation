@@ -4,7 +4,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export SD_TIMEOUT="${SD_TIMEOUT:-120}"
 # shellcheck source=/dev/null
 . ./lib.sh
-# Case 7: a trivial question. Expect: main answers directly, no tools, no orchestrator.
+# Case 7: a trivial question that needs no tool. Expect: main answers directly, no tools, no orchestrator.
 sd_init 07-trivial-question
 
 sd_run_main "What is 2+2? Reply with the number only."
