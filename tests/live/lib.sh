@@ -288,6 +288,8 @@ sd_assert_no_progress_text() { # JSONL...
       rest+="$(sd_all_text "$f")"$'\n'
     fi
   done
+  # "still waiting on you" is a correct final result: it says that the user must act.
+  rest="$(printf '%s' "$rest" | sed -E 's/still waiting (on|for) you(r)?([^[:alnum:]]|$)/\3/Ig')"
   sd_assert_nomatch "main shows no progress or status chatter" \
     "$SD_PROGRESS_RE|working on it" "$rest"
   sd_assert_nomatch "the acknowledgement of main shows no progress or status chatter" \
