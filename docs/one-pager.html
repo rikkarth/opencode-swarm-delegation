@@ -106,6 +106,8 @@
   .tt.fix .n{color:var(--up)}
   .tt.man{border-color:#C9CFD3;border-left-color:#8A979F;background:#F4F6F7;border-style:dashed;border-left-style:solid}
   .tt.man .n{color:#6B7880}
+  .tt.live{border-color:#A9C7D8;border-left-color:#2F6F8F;background:#F2F8FB}
+  .tt.live .n{color:#2F6F8F}
   .tt.sum{grid-column:span 3;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
   .tt.sum .l{font-family:var(--serif);font-size:18px;font-weight:700}
   .tt.sum .h{font-family:var(--sans);font-size:10.5px;color:var(--mute)}
@@ -370,7 +372,7 @@
 
   <!-- 6. TESTS -->
   <section class="panel">
-    <h2>Tests <small>cases 1, 2, 6, 7, 15 run again by script and pass. 9 cases checked manually before</small></h2>
+    <h2>Tests <small>cases 1, 2, 6, 7, 15 run again by script and pass. Case 14 verified live only. 9 cases checked manually before</small></h2>
     <div class="tests">
       <div class="tt fix"><div class="n">1</div><div class="l">Happy path, 3 units</div></div>
       <div class="tt fix"><div class="n">2</div><div class="l">ACTION mid-run</div></div>
@@ -385,9 +387,9 @@
       <div class="tt man"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
       <div class="tt man"><div class="n">12</div><div class="l">Build spawns general</div></div>
       <div class="tt fix man"><div class="n">13</div><div class="l">Reload dedupe</div></div>
-      <div class="tt"><div class="n">14</div><div class="l">Quick lookup</div></div>
-      <div class="tt"><div class="n">15</div><div class="l">One voice</div></div>
-      <div class="tt sum"><div class="l">5 of 15 run again</div><div class="h">Cases 1, 2, 6, 7, 15 pass with the packaged scripts (7 is the smoke check for a trivial question). Grey: checked manually on an earlier setup, not yet run again. Amber: failed first, then fixed.</div></div>
+      <div class="tt live"><div class="n">14</div><div class="l">Quick lookup</div></div>
+      <div class="tt fix"><div class="n">15</div><div class="l">One voice</div></div>
+      <div class="tt sum"><div class="l">5 of 15 run again</div><div class="h">Cases 1, 2, 6, 7, 15 pass with the packaged scripts (7 is the smoke check for a trivial question). Blue: case 14, verified live only, script not run. Grey: checked manually on an earlier setup, not yet run again. Amber: failed first, then fixed.</div></div>
     </div>
   </section>
 
