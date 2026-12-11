@@ -242,6 +242,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - The wording "failed" and "I could not verify X" is prompt-only, in `main` and in the orchestrator. The rule that `main` quotes no tool errors is also prompt-only.
 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
+- **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort` and to act on `WATCHDOG:` lines. Nothing enforces these rules. A model can ignore them.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
 - **Codemode `agent()` and `llm()` skip the allowlist.** The plugin checks only the subagent tool. This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
 - **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.

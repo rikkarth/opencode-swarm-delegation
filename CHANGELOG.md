@@ -27,6 +27,9 @@
 - **Live tests, progress check.** "still waiting on" and "still waiting for" now match only when a job word follows (job, worker, summary, result, report, task, check, run, one). "still waiting on the keys" and "still waiting for ACME_MAPS_KEY" are a correct final result, so they no longer match.
 - **Documentation.** `README.md`, `docs/how-the-pieces-talk.md`, `docs/one-pager.html` and `tests/live/README.md` state these rules and the correct test counts. The known limits also list three prompt-only rules. They are the tool limit of the orchestrator, the wording for a failed or unverified result, and the rule on tool errors. Long sentences are split.
 - **Service routing.** The `main` and `orchestrator` prompts have a new `SERVICES:` rule. The task states the goal, not the tool, unless the user named the tool. For a named product or URL, the worker checks its MCP, skill or CLI before any browser. If it finds no tool, or gets a 401, the orchestrator sends an `ACTION:` line. The orchestrator does not switch to the browser. Nothing enforces this rule.
+- **Long-running work.** The orchestrator prompt has a new section, "Long-running work". Each worker brief must include a time budget, `PROGRESS:` lines, `timeout` on every wait, and no `pgrep -f` or `pkill -f` to wait or stop. Background processes are tracked by PID. Units over 15 minutes are split. CI waits go to a cheap worker. Only the landing step runs one PR at a time.
+- **Watchdog lines.** The orchestrator handles a `WATCHDOG:` line. It checks the worker with `swarm-status`, aborts a stuck worker with `swarm-abort`, and dispatches the unit again with a smaller scope.
+- **Status in `main`.** `main` runs `swarm-status` and `pr-board` itself when you ask for status. It acts on a `WATCHDOG:` line and may use `swarm-abort`. The silence rules do not change.
 
 ## 0.1.1 - 2026-12-10
 
