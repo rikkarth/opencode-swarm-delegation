@@ -1,0 +1,369 @@
+import { describe, expect, test } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import SwarmWatchdog, {
+  applyEvent,
+  buildBoard,
+  findStalls,
+  hasSignal,
+  makeState,
+  readConfig,
+  stallID,
+  stallText,
+  tick,
+} from "../../plugins/swarm-watchdog"
+
+const MIN = 60_000
+const T0 = 1_800_000_000_000
+const tmp = () => mkdtempSync(join(tmpdir(), "oct-wd-"))
+const cfg = { enabled: true, stall_min: 30, tick_s: 60 }
+
+// Event builders with the payload shapes of v2.4.5 (see the comment at the top of the plugin).
+const ev = (type: string, data: any, at: number) => ({ id: "evt_x", created: at, type, data })
+const created = (sessionID: string, parentID: string | undefined, agent: string, at = T0) =>
+  ev("session.created", { sessionID, parentID, agent, title: `t-${sessionID}` }, at)
+const started = (sessionID: string, at: number) => ev("session.execution.started", { sessionID }, at)
+const tool = (sessionID: string, name: string, input: any, at: number, callID = `toolu_${at}`) => [
+  ev("session.tool.input.started", { sessionID, id: callID, name }, at),
+  ev("session.tool.called", { sessionID, id: callID, input }, at),
+]
+const text = (sessionID: string, t: string, at: number) => ev("session.text.ended", { sessionID, ordinal: 0, text: t }, at)
+
+// main -> orch -> worker, with worker and orch running since T0.
+function tree() {
+  const st = makeState()
+  for (const e of [created("main", undefined, "main"), created("orch", "main", "orchestrator"), created("wrk", "orch", "general")]) applyEvent(st, e)
+  for (const id of ["orch", "wrk"]) applyEvent(st, started(id, T0))
+  return st
+}
+
+// Fake plugin context: session.get from a table, synthetic records what core would admit (an id once).
+function fakeCtx(table: Record<string, any> = {}) {
+  const sent: any[] = []
+  const admitted = new Set<string>()
+  const ctx = {
+    session: {
+      get: async ({ sessionID }: any) => {
+        if (!table[sessionID]) throw new Error("not found")
+        return table[sessionID]
+      },
+      synthetic: async (m: any) => {
+        if (admitted.has(m.id)) return
+        admitted.add(m.id)
+        sent.push(m)
+      },
+    },
+  }
+  return { ctx, sent }
+}
+
+describe("swarm-watchdog events", () => {
+  test("tool name comes from tool.input.started, args are cut to 80 chars", () => {
+    const st = tree()
+    const long = "x".repeat(200)
+    for (const e of tool("wrk", "shell", { command: `echo   ${long}` }, T0 + 1000)) applyEvent(st, e)
+    const s = st.sessions.get("wrk")!
+    expect(s.lastTool).toBe("shell")
+    expect(s.lastToolArgs.length).toBe(80)
+    expect(s.lastToolArgs.startsWith("echo xxx")).toBe(true)
+    expect(s.toolCount).toBe(1)
+    expect(s.lastEventAt).toBe(T0 + 1000)
+  })
+
+  test("text is kept to 120 chars and PROGRESS/ACTION lines move lastSignalAt", () => {
+    const st = tree()
+    applyEvent(st, text("wrk", "just thinking out loud", T0 + 5 * MIN))
+    expect(st.sessions.get("wrk")!.lastSignalAt).toBe(T0)
+    applyEvent(st, text("wrk", "Done with step one.\n- **PROGRESS:** step 1 of 3 " + "y".repeat(300), T0 + 10 * MIN))
+    expect(st.sessions.get("wrk")!.lastSignalAt).toBe(T0 + 10 * MIN)
+    expect(st.sessions.get("wrk")!.lastText.length).toBeLessThanOrEqual(120)
+    applyEvent(st, text("wrk", "ACTION: need a key", T0 + 12 * MIN))
+    expect(st.sessions.get("wrk")!.lastSignalAt).toBe(T0 + 12 * MIN)
+  })
+
+  test("hasSignal ignores PROGRESS: in the middle of a line", () => {
+    expect(hasSignal("see PROGRESS: later")).toBe(false)
+    expect(hasSignal("> 1. progress: x")).toBe(true)
+  })
+
+  test("execution end events stop the run; succeeded counts as a signal; step.ended does not restart it", () => {
+    const st = tree()
+    applyEvent(st, ev("session.execution.succeeded", { sessionID: "wrk" }, T0 + 5 * MIN))
+    const s = st.sessions.get("wrk")!
+    expect(s.executing).toBe(false)
+    expect(s.lastSignalAt).toBe(T0 + 5 * MIN)
+    applyEvent(st, ev("session.step.ended", { sessionID: "wrk" }, T0 + 5 * MIN + 1))
+    expect(s.executing).toBe(false)
+    applyEvent(st, ev("session.execution.interrupted", { sessionID: "orch", reason: "user" }, T0 + 6 * MIN))
+    expect(st.sessions.get("orch")!.executing).toBe(false)
+    applyEvent(st, ev("session.execution.failed", { sessionID: "main", error: {} }, T0))
+    applyEvent(st, ev("session.idle", { sessionID: "main" }, T0))
+    expect(st.sessions.get("main")!.executing).toBe(false)
+  })
+
+  test("a session that ran before the plugin loaded starts at its first working event", () => {
+    const st = makeState()
+    applyEvent(st, ev("session.step.started", { sessionID: "old", agent: "general" }, T0 + 7 * MIN))
+    const s = st.sessions.get("old")!
+    expect(s.executing).toBe(true)
+    expect(s.agent).toBe("general")
+    expect(s.startedAt).toBe(T0 + 7 * MIN)
+  })
+
+  test("odd events do not throw", () => {
+    const st = makeState()
+    for (const e of [null, {}, { type: 1 }, { type: "session.tool.called", data: {} }, { type: "session.tool.called", data: { sessionID: "s", input: null } }]) {
+      expect(() => applyEvent(st, e as any)).not.toThrow()
+    }
+  })
+})
+
+describe("swarm-watchdog stall detection", () => {
+  test("no warning before stall_min, one when both elapsed and silence pass it", () => {
+    const st = tree()
+    expect(findStalls(st, cfg, T0 + 30 * MIN)).toHaveLength(0) // exactly 30: not over
+    const stalls = findStalls(st, cfg, T0 + 31 * MIN)
+    expect(stalls.map((s) => s.child.id).sort()).toEqual(["orch", "wrk"])
+    const w = stalls.find((s) => s.child.id === "wrk")!
+    expect(w.bucket).toBe(1)
+    expect(w.parent.id).toBe("orch")
+    expect(w.root.id).toBe("main")
+    const o = stalls.find((s) => s.child.id === "orch")!
+    expect(o.parent.id).toBe("main")
+    expect(o.root.id).toBe("main")
+  })
+
+  test("the bucket moves only every stall_min, and bucket ids are deterministic", () => {
+    const st = tree()
+    expect(findStalls(st, cfg, T0 + 59 * MIN).every((s) => s.bucket === 1)).toBe(true)
+    expect(findStalls(st, cfg, T0 + 61 * MIN).every((s) => s.bucket === 2)).toBe(true)
+    expect(stallID("ses_abc123", 2)).toBe("msg_wd_sesabc123_2")
+    expect(stallID("ses_abc123", 2)).toBe(stallID("ses_abc123", 2))
+    expect(stallID("ses_abc123", 2, "root")).toBe("msg_wd_sesabc123_2_root")
+    expect(stallID("ses_abc123", 3)).not.toBe(stallID("ses_abc123", 2))
+  })
+
+  test("a PROGRESS line resets the silence clock", () => {
+    const st = tree()
+    applyEvent(st, text("wrk", "PROGRESS: still going", T0 + 25 * MIN))
+    const at = T0 + 31 * MIN
+    expect(findStalls(st, cfg, at).map((s) => s.child.id)).toEqual(["orch"]) // wrk is quiet for only 6 min
+    expect(findStalls(st, cfg, T0 + 56 * MIN).map((s) => s.child.id).sort()).toEqual(["orch", "wrk"])
+  })
+
+  test("never for the main session, for an idle session, or for an unresolved parent", () => {
+    const st = tree()
+    applyEvent(st, started("main", T0)) // main runs for hours too
+    applyEvent(st, ev("session.execution.succeeded", { sessionID: "wrk" }, T0 + 1 * MIN)) // wrk idle...
+    st.sessions.get("wrk")!.lastSignalAt = T0 // ...with an old signal
+    const ids = findStalls(st, cfg, T0 + 120 * MIN).map((s) => s.child.id)
+    expect(ids).toEqual(["orch"])
+    const lonely = makeState()
+    applyEvent(lonely, started("x", T0)) // unresolved: parentID unknown
+    expect(findStalls(lonely, cfg, T0 + 120 * MIN)).toHaveLength(0)
+  })
+
+  test("a stall_min from the config changes the window", () => {
+    const st = tree()
+    expect(findStalls(st, { ...cfg, stall_min: 5 }, T0 + 6 * MIN)).toHaveLength(2)
+  })
+})
+
+describe("swarm-watchdog message", () => {
+  test("starts with WATCHDOG:, carries the facts, escapes dynamic text", () => {
+    const st = tree()
+    for (const e of tool("wrk", "shell", { command: 'rm <b> & "x"' }, T0 + 20 * MIN)) applyEvent(st, e)
+    const x = findStalls(st, cfg, T0 + 50 * MIN).find((s) => s.child.id === "wrk")!
+    const t = stallText(x)
+    const lines = t.split("\n")
+    expect(lines[0]).toBe('<background-result kind="subagent" sessionID="wrk" state="running" description="Watchdog">')
+    expect(lines[1].startsWith("WATCHDOG: general wrk running 50 min, no PROGRESS/ACTION/result for 50 min, idle 30 min, last tool shell rm &lt;b&gt;")).toBe(true)
+    expect(lines[1]).toContain("&amp; &quot;x&quot;. Run swarm-status wrk.")
+    expect(lines[2]).toBe("</background-result>")
+    expect(t).not.toContain("<b>")
+  })
+})
+
+describe("swarm-watchdog tick", () => {
+  const paths = () => {
+    const dir = tmp()
+    return { dir, cfgPath: join(dir, "swarm-delegation", "watchdog.json"), board: join(dir, "state", "board.json") }
+  }
+
+  test("sends to the parent and to the root once per bucket, and never twice (also across a new state)", async () => {
+    const p = paths()
+    const { ctx, sent } = fakeCtx()
+    const st = tree()
+    const r1 = await tick(ctx, st, { now: T0 + 31 * MIN, cfgPath: p.cfgPath, board: p.board })
+    // wrk -> orch + main; orch -> main (parent is the root, one message)
+    expect(r1.sent).toBe(3)
+    expect(sent.map((m) => `${m.sessionID}:${m.id}`).sort()).toEqual([
+      "main:msg_wd_orch_1",
+      "main:msg_wd_wrk_1_root",
+      "orch:msg_wd_wrk_1",
+    ])
+    for (const m of sent) {
+      expect(m.delivery).toBe("steer")
+      expect(m.description).toBe("Watchdog")
+      expect(m.text.split("\n")[1].startsWith("WATCHDOG: ")).toBe(true)
+    }
+    // Same bucket again: nothing.
+    expect((await tick(ctx, st, { now: T0 + 40 * MIN, cfgPath: p.cfgPath, board: p.board })).sent).toBe(0)
+    // Next window: one more each.
+    expect((await tick(ctx, st, { now: T0 + 61 * MIN, cfgPath: p.cfgPath, board: p.board })).sent).toBe(3)
+    // A reloaded plugin with fresh state and the same clock repeats ids: core admits them once.
+    const again = tree()
+    await tick(ctx, again, { now: T0 + 31 * MIN, cfgPath: p.cfgPath, board: p.board })
+    expect(sent).toHaveLength(6)
+  })
+
+  test("a failed send is retried on the next tick", async () => {
+    const p = paths()
+    let fail = true
+    const sent: any[] = []
+    const ctx = {
+      session: {
+        get: async () => ({}),
+        synthetic: async (m: any) => {
+          if (fail) throw new Error("down")
+          sent.push(m)
+        },
+      },
+    }
+    const st = tree()
+    expect((await tick(ctx, st, { now: T0 + 31 * MIN, cfgPath: p.cfgPath, board: p.board })).sent).toBe(0)
+    fail = false
+    expect((await tick(ctx, st, { now: T0 + 32 * MIN, cfgPath: p.cfgPath, board: p.board })).sent).toBe(3)
+  })
+
+  test("at most MAX_WARNINGS warnings for one run", async () => {
+    const p = paths()
+    const { ctx, sent } = fakeCtx()
+    const st = tree()
+    for (let w = 1; w <= 10; w++) await tick(ctx, st, { now: T0 + (30 * w + 1) * MIN, cfgPath: p.cfgPath, board: p.board })
+    expect(sent.filter((m) => m.sessionID === "orch")).toHaveLength(6) // wrk -> orch: 6 windows
+  })
+
+  test("resolves agent and parent lazily through session.get", async () => {
+    const p = paths()
+    const { ctx, sent } = fakeCtx({
+      main: { id: "main", agent: "main" },
+      orch: { id: "orch", agent: "orchestrator", parentID: "main", title: "the orch" },
+      wrk: { id: "wrk", agent: "general", parentID: "orch", title: "the worker" },
+    })
+    const st = makeState()
+    applyEvent(st, started("wrk", T0)) // only an execution event: nothing known yet
+    applyEvent(st, started("orch", T0))
+    await tick(ctx, st, { now: T0 + 31 * MIN, cfgPath: p.cfgPath, board: p.board })
+    expect(st.sessions.get("wrk")!.agent).toBe("general")
+    expect(st.sessions.get("main")!.parentID).toBeNull()
+    expect(sent.map((m) => m.sessionID).sort()).toEqual(["main", "main", "orch"])
+  })
+
+  test("board file: shape, atomic write, only running sessions and their ancestors, private mode", async () => {
+    const p = paths()
+    const { ctx } = fakeCtx()
+    const st = tree()
+    applyEvent(st, created("done", "main", "general"))
+    applyEvent(st, started("done", T0))
+    applyEvent(st, ev("session.execution.succeeded", { sessionID: "done" }, T0 + MIN))
+    applyEvent(st, created("other-root", undefined, "main")) // never ran
+    for (const e of tool("wrk", "read", { filePath: "/a/b.ts" }, T0 + 2 * MIN)) applyEvent(st, e)
+    const r = await tick(ctx, st, { now: T0 + 3 * MIN, cfgPath: p.cfgPath, board: p.board })
+    expect(r.board).toBe(p.board)
+    const b = JSON.parse(readFileSync(p.board, "utf8"))
+    expect(Object.keys(b).sort()).toEqual(["sessions", "updatedAt"])
+    expect(b.updatedAt).toBe(T0 + 3 * MIN)
+    expect(b.sessions.map((s: any) => s.id).sort()).toEqual(["main", "orch", "wrk"])
+    const w = b.sessions.find((s: any) => s.id === "wrk")
+    expect(Object.keys(w).sort()).toEqual(
+      ["agent", "id", "lastEventAt", "lastSignalAt", "lastText", "lastTool", "lastToolArgs", "parentID", "startedAt", "state", "title"].sort(),
+    )
+    expect(w).toMatchObject({ id: "wrk", agent: "general", parentID: "orch", title: "t-wrk", startedAt: T0, lastEventAt: T0 + 2 * MIN, lastTool: "read", lastToolArgs: "/a/b.ts", state: "running" })
+    expect(b.sessions.find((s: any) => s.id === "main").state).toBe("idle")
+    expect(readdirSync(join(p.board, "..")).filter((f) => f.endsWith(".tmp"))).toEqual([])
+    expect(statSync(p.board).mode & 0o777).toBe(0o600)
+    expect(buildBoard(makeState(), 5)).toEqual({ updatedAt: 5, sessions: [] })
+  })
+})
+
+describe("swarm-watchdog config", () => {
+  test("missing file is created with the defaults", () => {
+    const dir = tmp()
+    const path = join(dir, "swarm-delegation", "watchdog.json")
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+  })
+
+  test("invalid JSON and bad values fall back to the defaults, without rewriting the file", () => {
+    const dir = tmp()
+    const path = join(dir, "w.json")
+    writeFileSync(path, "{ nope")
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+    expect(readFileSync(path, "utf8")).toBe("{ nope")
+    writeFileSync(path, JSON.stringify({ stall_min: -1, tick_s: "x" }))
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+    writeFileSync(path, JSON.stringify({ stall_min: 10, tick_s: 5, quiet_max_wait_minutes: 20 }))
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 10, tick_s: 5 })
+  })
+
+  test("enabled:false is the kill switch: no board, no messages", async () => {
+    const dir = tmp()
+    const path = join(dir, "w.json")
+    writeFileSync(path, JSON.stringify({ enabled: false }))
+    const { ctx, sent } = fakeCtx()
+    const board = join(dir, "board.json")
+    const r = await tick(ctx, tree(), { now: T0 + 90 * MIN, cfgPath: path, board })
+    expect(r.enabled).toBe(false)
+    expect(sent).toHaveLength(0)
+    expect(existsSync(board)).toBe(false)
+  })
+})
+
+describe("swarm-watchdog plugin", () => {
+  test("setup returns at once, never throws on a thin ctx, and a reload replaces the timer", async () => {
+    await SwarmWatchdog.setup(undefined as any)
+    await SwarmWatchdog.setup({})
+    const events: any[] = []
+    let wake: (() => void) | undefined
+    const ctx = {
+      event: {
+        subscribe: async function* () {
+          for (;;) {
+            while (events.length) yield events.shift()
+            await new Promise<void>((r) => (wake = r))
+          }
+        },
+      },
+      session: { get: async () => ({}), synthetic: async () => {} },
+    }
+    const dir = tmp()
+    process.env.SWARM_BOARD_PATH = join(dir, "board.json")
+    process.env.OPENCODE_CONFIG_DIR = dir
+    try {
+      await SwarmWatchdog.setup(ctx)
+      const key = Symbol.for("opencode.plugin.swarm-watchdog.state")
+      const st = (globalThis as any)[key]
+      const first = st.timer
+      expect(first).toBeDefined()
+      const gen = st.gen
+      events.push(created("p", undefined, "main"), ev("session.step.started", { sessionID: "p", agent: "main" }, Date.now()))
+      wake?.()
+      await new Promise((r) => setTimeout(r, 50))
+      expect(st.sessions.get("p")?.executing).toBe(true)
+      await SwarmWatchdog.setup(ctx) // reload
+      expect(st.gen).toBe(gen + 1)
+      expect(st.timer).not.toBe(first)
+      // The first tick writes the board.
+      await new Promise((r) => setTimeout(r, 3300))
+      const b = JSON.parse(readFileSync(join(dir, "board.json"), "utf8"))
+      expect(b.sessions.map((s: any) => s.id)).toEqual(["p"])
+    } finally {
+      clearTimeout((globalThis as any)[Symbol.for("opencode.plugin.swarm-watchdog.state")]?.timer)
+      ;(globalThis as any)[Symbol.for("opencode.plugin.swarm-watchdog.state")].gen++ // stop the loops
+      delete process.env.SWARM_BOARD_PATH
+      delete process.env.OPENCODE_CONFIG_DIR
+    }
+  })
+})
