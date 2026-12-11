@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""swarm-status: running OpenCode sessions with elapsed, idle, last tool, last text.
+
+Read-only. Talks to the background server through `opencode api` (which holds
+the credentials; this script never sees or prints the password).
+
+Usage: swarm-status [--all] [--json] [<sessionID>]
+  --all        include non-running top-level sessions (recent)
+  --json       machine-readable output
+  <sessionID>  tail the last 10 messages / tool calls of one session
+
+Prefers ~/.local/state/swarm/board.json (watchdog plugin) when present and
+merges it with the server API; the API alone is enough.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+IDLE_FLAG_MIN = 10
+ELAPSED_FLAG_MIN = 30
+SHELL_MIN = 10
+BOARD = os.path.expanduser("~/.local/state/swarm/board.json")
+
+
+def api(path, **params):
+    cmd = ["opencode", "api", "GET", path]
+    for k, v in params.items():
+        cmd += ["--param", f"{k}={v}"]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=4)
+        return json.loads(out.stdout).get("data")
+    except Exception:
+        return None
+
+
+def short(s):
+    return (s or "-")[-8:] if s else "-"
+
+
+def fmt(ms):
+    if ms is None:
+        return "-"
+    s = max(0, int(ms / 1000))
+    if s >= 3600:
+        return f"{s // 3600}h{s % 3600 // 60:02d}m"
+    if s >= 60:
+        return f"{s // 60}m{s % 60:02d}s"
+    return f"{s}s"
+
+
+def snip(s, n):
+    return " ".join((s or "").split())[:n]
+
+
+def tool_args(inp):
+    if not isinstance(inp, dict):
+        return ""
+    for k in ("command", "description", "filePath", "path", "pattern", "url", "prompt", "query"):
+        if inp.get(k):
+            return snip(str(inp[k]), 50)
+    return snip(json.dumps(inp), 50)
+
+
+def last_activity(sid):
+    """(lastTool, lastText, lastMsgMs) from newest messages."""
+    msgs = api(f"/api/session/{sid}/message", limit=6) or []
+    tool = text = None
+    last = None
+    for m in msgs[:6]:
+        last = last or (m.get("time") or {}).get("created")
+        for p in reversed(m.get("content") or []):
+            if p.get("type") == "tool" and tool is None:
+                tool = f"{p.get('name')} {tool_args((p.get('state') or {}).get('input'))}".strip()
+            if p.get("type") == "text" and text is None and p.get("text"):
+                text = p["text"]
+    return tool, text, last
+
+
+def tail(sid):
+    msgs = (api(f"/api/session/{sid}/message", limit=10) or [])[:10]
+    for m in reversed(msgs):
+        t = time.strftime("%H:%M:%S", time.localtime((m.get("time") or {}).get("created", 0) / 1000))
+        kind = m.get("type")
+        if kind == "synthetic":
+            print(f"{t} synthetic  {snip(m.get('description') or m.get('text'), 120)}")
+        elif kind == "user":
+            print(f"{t} user       {snip(m.get('text'), 120)}")
+        for p in m.get("content") or []:
+            pt = p.get("type")
+            if pt == "tool":
+                st = p.get("state") or {}
+                print(f"{t} tool       {p.get('name')} [{st.get('status')}] {tool_args(st.get('input'))}")
+            elif pt == "text":
+                print(f"{t} text       {snip(p.get('text'), 120)}")
+            elif pt == "reasoning":
+                print(f"{t} reasoning  {snip(p.get('text'), 80)}")
+
+
+def load_board():
+    try:
+        with open(BOARD) as f:
+            b = json.load(f)
+        return {s["id"]: s for s in b.get("sessions", []) if "id" in s}
+    except Exception:
+        return {}
+
+
+def main():
+    args = sys.argv[1:]
+    if any(a in ("-h", "--help") for a in args):
+        print(__doc__)
+        return
+    show_all = "--all" in args
+    as_json = "--json" in args
+    ids = [a for a in args if a.startswith("ses_")]
+    if ids:
+        tail(ids[0])
+        return
+    now = int(time.time() * 1000)
+    active = api("/api/session/active") or {}
+    jobs = api("/api/experimental/job") or []
+    sessions = {s["id"]: s for s in (api("/api/session", limit=50) or [])}
+    board = load_board()
+    running = set(active)
+    rows = []
+    jobstart = {j.get("childSessionID") or j["id"]: j for j in jobs if j.get("kind") == "subagent"}
+    ids_show = list(running)
+    if show_all:
+        ids_show += [i for i, s in sessions.items() if s.get("parentID") is None and i not in running][:10]
+    for sid in ids_show:
+        s = sessions.get(sid) or api(f"/api/session/{sid}") or {}
+        b = board.get(sid, {})
+        j = jobstart.get(sid, {})
+        t = s.get("time") or {}
+        started = b.get("startedAt") or (j.get("time") or {}).get("started") or t.get("busy") or t.get("created")
+        tool, text, lastmsg = last_activity(sid)
+        last = b.get("lastEventAt") or lastmsg or t.get("updated")
+        row = {
+            "id": sid,
+            "state": (active.get(sid) or {}).get("type", "idle"),
+            "agent": s.get("agent") or b.get("agent") or j.get("agent"),
+            "title": s.get("title") or j.get("title"),
+            "parentID": s.get("parentID") or b.get("parentID"),
+            "startedAt": started,
+            "lastEventAt": last,
+            "elapsedMs": now - started if started else None,
+            "idleMs": now - last if last else None,
+            "lastTool": b.get("lastTool") or tool,
+            "lastText": b.get("lastText") or text,
+        }
+        row["flag"] = bool(
+            row["state"] == "running"
+            and (
+                (row["idleMs"] or 0) > IDLE_FLAG_MIN * 60000
+                or (row["elapsedMs"] or 0) > ELAPSED_FLAG_MIN * 60000
+            )
+        )
+        rows.append(row)
+    shells = [
+        {
+            "id": j["id"],
+            "sessionID": j.get("sessionID"),
+            "title": j.get("title") or j.get("description"),
+            "elapsedMs": now - j["time"]["started"],
+        }
+        for j in jobs
+        if j.get("kind") == "shell"
+        and j.get("status") == "running"
+        and now - (j.get("time") or {}).get("started", now) > SHELL_MIN * 60000
+    ]
+    rows.sort(key=lambda r: (r["startedAt"] or 0))
+    if as_json:
+        print(json.dumps({"now": now, "sessions": rows, "longShells": shells}, indent=1))
+        return
+    print(f"{'':1} {'ID':8} {'AGENT':12} {'ST':7} {'PARENT':8} {'ELAPSED':8} {'IDLE':7} {'TITLE':28} LAST")
+    for r in rows:
+        last = snip(r["lastTool"], 40)
+        if r["lastText"]:
+            last += f" | \"{snip(r['lastText'], 80)}\""
+        print(
+            f"{'!' if r['flag'] else ' '} {short(r['id']):8} {snip(r['agent'], 12):12} {r['state']:7} "
+            f"{short(r['parentID']):8} {fmt(r['elapsedMs']):8} {fmt(r['idleMs']):7} {snip(r['title'], 28):28} {last}"
+        )
+    for s in shells:
+        print(f"! shell job {short(s['id'])} (session {short(s['sessionID'])}) running {fmt(s['elapsedMs'])}: {snip(s['title'], 80)}")
+    if not rows:
+        print("no running sessions")
+
+
+if __name__ == "__main__":
+    main()

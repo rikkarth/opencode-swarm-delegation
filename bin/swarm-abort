@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# swarm-abort: stop a running OpenCode session or job through the server API.
+#   swarm-abort [--dry-run] [--force] <sessionID>   POST /api/session/{id}/interrupt
+#   swarm-abort [--dry-run] --job <jobID>           POST /api/experimental/job/{id}/cancel
+# Interrupting a session also stops its subagents (and the subagent-cascade
+# plugin cascades a user interrupt on the orchestrator to its workers).
+# Refuses the session in $OPENCODE_SESSION_ID and any agent "main" unless --force.
+set -euo pipefail
+
+usage() {
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+  exit "${1:-2}"
+}
+
+dry=0 force=0 job="" sid=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --dry-run) dry=1 ;;
+  --force) force=1 ;;
+  --job)
+    shift
+    [ $# -gt 0 ] || usage
+    job="$1"
+    ;;
+  -h | --help) usage 0 ;;
+  -*) usage ;;
+  *) sid="$1" ;;
+  esac
+  shift
+done
+[ -n "$job" ] || [ -n "$sid" ] || usage
+
+call() { # method path
+  if [ "$dry" = 1 ]; then
+    echo "dry-run: would $1 $2"
+  else
+    opencode api "$1" "$2"
+    echo
+    echo "sent: $1 $2"
+  fi
+}
+
+if [ -n "$job" ]; then
+  call POST "/api/experimental/job/${job}/cancel"
+  exit 0
+fi
+
+if [ "$force" != 1 ]; then
+  if [ "${OPENCODE_SESSION_ID:-}" = "$sid" ]; then
+    echo "refusing: $sid is this session (OPENCODE_SESSION_ID); use --force" >&2
+    exit 1
+  fi
+  agent="$(opencode api GET "/api/session/${sid}" | jq -r '.data.agent // empty')"
+  if [ "$agent" = "main" ]; then
+    echo "refusing: $sid is a main session; use --force" >&2
+    exit 1
+  fi
+fi
+call POST "/api/session/${sid}/interrupt"

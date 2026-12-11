@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# swarm-reap: find leftover waiter processes owned by you that outlived their job.
+#   swarm-reap [--kill] [--min N]    default: list only, older than 30 minutes
+# Matches: gh pr checks --watch, gh run watch, sleep <n>, "until " shell loops,
+# whose ancestry includes an opencode process or a zsh/bash -c started by it.
+# Without --kill nothing is touched.
+set -euo pipefail
+
+kill_it=0 min=30
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --kill) kill_it=1 ;;
+  --min)
+    shift
+    min="${1:?--min needs a number}"
+    ;;
+  -h | --help)
+    sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  *)
+    echo "unknown arg: $1" >&2
+    exit 2
+    ;;
+  esac
+  shift
+done
+
+self=$$
+found=0
+printf '%-8s %-8s %-7s %-8s %s\n' PID PPID AGE PARENT COMMAND
+while read -r pid ppid etimes args; do
+  [ "$pid" = "$self" ] && continue
+  [ "$etimes" -ge $((min * 60)) ] || continue
+  case "$args" in
+  *"gh pr checks"*--watch* | *"gh run watch"* | "sleep "[0-9]* | *"; sleep "[0-9]* | *"until "*) ;;
+  *) continue ;;
+  esac
+  case "$args" in *swarm-reap*) continue ;; esac
+  pcmd="$(ps -o comm= -p "$ppid" 2>/dev/null || echo '?')"
+  printf '%-8s %-8s %-7s %-8s %s\n' "$pid" "$ppid" "$((etimes / 60))m" "$pcmd" "${args:0:100}"
+  found=$((found + 1))
+  if [ "$kill_it" = 1 ]; then
+    kill "$pid" && echo "  killed $pid"
+  fi
+done < <(ps -u "$USER" -o pid=,ppid=,etimes=,args= | awk '{pid=$1;ppid=$2;e=$3;$1=$2=$3="";sub(/^ +/,"");print pid,ppid,e,$0}')
+echo "${found} process(es) older than ${min}m$([ "$kill_it" = 1 ] || echo ' (list only; --kill to stop)')"

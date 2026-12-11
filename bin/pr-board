@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# pr-board: open PRs and running workflow runs for a repo (read-only).
+#   pr-board [owner/repo]     default Maio-Labs/electric-dreams
+set -euo pipefail
+
+repo="${1:-Maio-Labs/electric-dreams}"
+case "$repo" in -h | --help)
+  sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'
+  exit 0
+  ;;
+esac
+
+now="$(date +%s)"
+echo "== open PRs in ${repo}"
+gh pr list -R "$repo" --state open --limit 50 \
+  --json number,title,headRefName,mergeable,reviewDecision,createdAt,statusCheckRollup |
+  jq -r --argjson now "$now" '
+    def age: ($now - (. | fromdateiso8601)) as $s
+      | if $s >= 86400 then "\($s/86400|floor)d" elif $s >= 3600 then "\($s/3600|floor)h" else "\($s/60|floor)m" end;
+    def ok: (.conclusion // .state // "") as $c | ($c == "SUCCESS" or $c == "NEUTRAL" or $c == "SKIPPED");
+    def bad: (.conclusion // .state // "") as $c | ($c == "FAILURE" or $c == "ERROR" or $c == "TIMED_OUT" or $c == "CANCELLED" or $c == "STARTUP_FAILURE" or $c == "ACTION_REQUIRED");
+    (["PR","AGE","MERGE","CI(p/f/w)","REVIEW","BRANCH","TITLE"] | @tsv),
+    (.[] | (.statusCheckRollup // []) as $c
+      | [ "#\(.number)", (.createdAt|age), .mergeable,
+          "\([$c[]|select(ok)]|length)/\([$c[]|select(bad)]|length)/\([$c[]|select(ok|not)|select(bad|not)]|length)",
+          (if .reviewDecision == "" or .reviewDecision == null then "-" else .reviewDecision end),
+          .headRefName, (.title|.[0:60]) ] | @tsv)' | column -t -s "$(printf '\t')"
+echo
+echo "== workflow runs in progress (last 5)"
+gh run list -R "$repo" --limit 30 --json databaseId,status,workflowName,headBranch,createdAt,event |
+  jq -r --argjson now "$now" '
+    [.[] | select(.status == "in_progress" or .status == "queued" or .status == "waiting" or .status == "pending")] | .[0:5]
+    | if length == 0 then "none" else .[] |
+      [ .databaseId, .status, .workflowName, .headBranch, "\((($now - (.createdAt|fromdateiso8601))/60)|floor)m" ] | @tsv end' |
+  column -t -s "$(printf '\t')"
