@@ -26,7 +26,7 @@ With this setup, `main` shows only these items:
 
 Worker output, progress lines and retries stay between the orchestrator and its workers.
 
-`main` also speaks as one assistant. It writes in the first person ("I checked ...", "I found ...", "I ran ..."). It reports the work as its own. It does not write "the subagent", "the worker" or "the orchestrator", and it does not show session IDs. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work. If a step failed, it says what failed. If it could not check a result, it writes "I could not verify X".
+`main` also speaks as one assistant. It writes in the first person ("I checked ...", "I found ...", "I ran ..."). It reports the work as its own. It does not write "the subagent", "the worker" or "the orchestrator", and it does not show session IDs. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work. It never shows a session ID, also then. If a step failed, it says what failed. If it could not check a result, it writes "I could not verify X".
 
 ```mermaid
 flowchart LR
@@ -40,7 +40,7 @@ flowchart LR
     M -->|"acknowledgement, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends one request to one orchestrator, also if the request has several independent units. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. `main` keeps its read tools for quick answers.
+- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends one request to one orchestrator, also if the request has several independent units. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. Each of these tools sets `permission: "edit"` (`packages/core/src/tool/plugin/edit.ts:275,277`, `write.ts:50,52` and `patch.ts:70,72`), and the host removes a tool when its permission is denied (`packages/core/src/tool.ts:669`). `main` keeps its read tools for quick answers.
   - `main` answers a request itself only if all five conditions are true:
     - The request is read-only. A request to create or change a file, or to run a command that changes state, always goes to an orchestrator. This is true also if the rest of the request is a quick lookup.
     - The request needs a maximum of 3 tool calls, all from one source.
@@ -51,7 +51,7 @@ flowchart LR
   - `main` gives a direct answer in one message, with no acknowledgement.
   - If `main` is in doubt, it sends the task to an orchestrator. If `main` reaches 3 tool calls and is not done, it sends the task with what it found. All other requests go to an orchestrator.
 - **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. Then it verifies the results and reports one time.
-- **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents.
+- **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents. A unit that writes a file, changes a repo or runs a command goes to `general`. `explore` is read-only.
 
 ## Requirements
 
