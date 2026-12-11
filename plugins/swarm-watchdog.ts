@@ -22,8 +22,10 @@
  * The plugin context has no `session.active` and no scope/close hook (checked with a probe
  * plugin: keys of ctx are agent, event, session, tool, ... ). Execution state therefore comes
  * from the events: a session with a `step.started` or `tool.called` event counts as running
- * until an execution end event or `session.idle` arrives. A session that was already running
- * when the plugin loaded starts its clock at its first event.
+ * until an execution end event or `session.idle` arrives. A session that waits in a long tool
+ * call sends no events, so every tick also reads `ctx.session.list({ limit: 200 })`: an item runs
+ * when `time.busy > time.idle` (`time.idle` may be missing). That covers sessions that were
+ * running when the plugin loaded; their silence clock starts at the first tick that sees them.
  *
  * Per-session record: { agent, parentID, startedAt, lastEventAt, lastTool, lastToolArgs (80),
  * toolCount, lastText (120), lastSignalAt }. `lastSignalAt` moves when a text part has a line
@@ -84,6 +86,7 @@ export type Config = typeof DEFAULTS
 const MAX_WARNINGS = 6
 const MAX_TOOL_NAMES = 2000
 const MAX_RESOLVE_PER_TICK = 40
+const LIST_LIMIT = 200
 const FIRST_TICK_MS = 3000
 
 export type Sess = {
@@ -378,20 +381,69 @@ export const stallText = (x: Stall): string => {
 
 const unwrap = (r: any) => r?.data ?? r
 
-/** Look up agent, parentID and title of sessions (and ancestors) that are not resolved yet. */
+/**
+ * Align the state with the session list of the server. A session that waits in a long tool call, or
+ * for its workers, sends no events, so events alone would hide it. The list has `time.busy` (set when
+ * a run starts) and `time.idle` (set when it ends): a session runs when busy > idle. A running session
+ * that the plugin has not seen working starts here, with its real start time (`busy`) but a fresh
+ * signal clock (the text it wrote earlier is not known). A session that the plugin thinks is running,
+ * but that the list shows as idle since after its start, is closed (a lost end event).
+ */
+export function reconcile(st: State, items: any[], now: number): void {
+  for (const it of items) {
+    if (typeof it?.id !== "string") continue
+    const busy = it.time?.busy
+    const idle = typeof it.time?.idle === "number" ? it.time.idle : 0
+    const running = typeof busy === "number" && busy > idle
+    const s = st.sessions.get(it.id)
+    if (!s && !running) continue
+    const sess = s ?? get(st, it.id, now)
+    if (!sess.resolved && "parentID" in it) {
+      sess.parentID = typeof it.parentID === "string" ? it.parentID : null
+      if (typeof it.agent === "string") sess.agent = it.agent
+      if (typeof it.title === "string") sess.title = it.title
+      sess.resolved = true
+    }
+    if (running && !sess.executing) {
+      sess.executing = true
+      sess.startedAt = busy
+      sess.lastEventAt = Math.max(typeof it.time?.updated === "number" ? it.time.updated : busy, busy)
+      sess.lastSignalAt = now
+      sess.toolCount = 0
+      sess.warned = 0
+      sess.warnings = 0
+    } else if (!running && sess.executing && idle >= sess.startedAt) {
+      sess.executing = false
+    }
+  }
+}
+
+/** Look up agent, parentID and title of running sessions and their ancestors that are not resolved yet. */
 async function resolve(ctx: any, st: State, now: number): Promise<void> {
   let budget = MAX_RESOLVE_PER_TICK
-  const queue = [...st.sessions.values()].filter((s) => s.executing && !s.resolved)
-  while (queue.length > 0 && budget-- > 0) {
-    const s = queue.shift() as Sess
-    if (s.resolved) continue
-    const info = unwrap(await ctx.session.get({ sessionID: s.id }).catch(() => undefined))
-    if (!info || typeof info !== "object") continue
-    s.parentID = typeof info.parentID === "string" ? info.parentID : null
-    if (typeof info.agent === "string") s.agent = info.agent
-    if (typeof info.title === "string") s.title = info.title
-    s.resolved = true
-    if (s.parentID) queue.push(get(st, s.parentID, now))
+  for (let pass = 0; pass < 8 && budget > 0; pass++) {
+    const need = new Set<string>()
+    for (const s of [...st.sessions.values()].filter((x) => x.executing)) {
+      const seen = new Set<string>()
+      for (let cur: Sess | undefined = s; cur && !seen.has(cur.id); cur = cur.parentID ? get(st, cur.parentID, now) : undefined) {
+        seen.add(cur.id)
+        if (!cur.resolved) {
+          need.add(cur.id)
+          break
+        }
+      }
+    }
+    if (need.size === 0) return
+    for (const id of need) {
+      if (budget-- <= 0) return
+      const info = unwrap(await ctx.session.get({ sessionID: id }).catch(() => undefined))
+      const s = st.sessions.get(id)
+      if (!s || !info || typeof info !== "object") continue
+      s.parentID = typeof info.parentID === "string" ? info.parentID : null
+      if (typeof info.agent === "string") s.agent = info.agent
+      if (typeof info.title === "string") s.title = info.title
+      s.resolved = true
+    }
   }
 }
 
@@ -402,6 +454,10 @@ export async function tick(ctx: any, st: State, opts: { now?: number; cfgPath?: 
   const now = opts.now ?? Date.now()
   const cfg = readConfig(opts.cfgPath)
   if (!cfg.enabled) return { enabled: false, sent: 0, cfg }
+  if (typeof ctx?.session?.list === "function") {
+    const list = unwrap(await ctx.session.list({ limit: LIST_LIMIT }).catch(() => undefined))
+    if (Array.isArray(list)) reconcile(st, list, now)
+  }
   await resolve(ctx, st, now)
   const board = opts.board ?? boardPath()
   try {

@@ -9,6 +9,7 @@ import SwarmWatchdog, {
   hasSignal,
   makeState,
   readConfig,
+  reconcile,
   stallID,
   stallText,
   tick,
@@ -167,6 +168,62 @@ describe("swarm-watchdog stall detection", () => {
   test("a stall_min from the config changes the window", () => {
     const st = tree()
     expect(findStalls(st, { ...cfg, stall_min: 5 }, T0 + 6 * MIN)).toHaveLength(2)
+  })
+})
+
+describe("swarm-watchdog reconcile with the session list", () => {
+  const item = (id: string, parentID: string | undefined, agent: string, time: any) => ({ id, parentID, agent, title: `t-${id}`, time })
+
+  test("a quiet running session the events never showed enters the board, with its real start", async () => {
+    const dir = tmp()
+    const list = [
+      item("main", undefined, "main", { created: T0 - 9 * MIN, updated: T0, busy: T0 - 9 * MIN }),
+      item("orch", "main", "orchestrator", { created: T0 - 9 * MIN, updated: T0, busy: T0 - 8 * MIN, idle: T0 - 20 * MIN }),
+      item("old", "main", "general", { created: T0 - 90 * MIN, updated: T0 - 80 * MIN, busy: T0 - 90 * MIN, idle: T0 - 80 * MIN }),
+    ]
+    const ctx = { session: { get: async () => ({}), list: async () => ({ data: list }), synthetic: async () => {} } }
+    const st = makeState()
+    await tick(ctx, st, { now: T0, cfgPath: join(dir, "w.json"), board: join(dir, "board.json") })
+    const b = JSON.parse(readFileSync(join(dir, "board.json"), "utf8"))
+    expect(b.sessions.map((s: any) => s.id).sort()).toEqual(["main", "orch"]) // "old" is idle
+    const o = b.sessions.find((s: any) => s.id === "orch")
+    expect(o).toMatchObject({ agent: "orchestrator", parentID: "main", startedAt: T0 - 8 * MIN, lastSignalAt: T0, state: "running" })
+  })
+
+  test("a session seen first by the list does not warn until it was silent for stall_min since that tick", async () => {
+    const dir = tmp()
+    const list = [
+      item("main", undefined, "main", { updated: T0, busy: T0 - 120 * MIN }),
+      item("w", "main", "general", { updated: T0, busy: T0 - 120 * MIN }),
+    ]
+    const sent: any[] = []
+    const ctx = { session: { get: async () => ({}), list: async () => ({ data: list }), synthetic: async (m: any) => void sent.push(m) } }
+    const st = makeState()
+    const o = { cfgPath: join(dir, "w.json"), board: join(dir, "board.json") }
+    expect((await tick(ctx, st, { now: T0, ...o })).sent).toBe(0)
+    expect((await tick(ctx, st, { now: T0 + 29 * MIN, ...o })).sent).toBe(0)
+    const r = await tick(ctx, st, { now: T0 + 31 * MIN, ...o })
+    expect(r.sent).toBe(1)
+    expect(sent[0].sessionID).toBe("main")
+    expect(sent[0].text).toContain("running 151 min")
+  })
+
+  test("a session that the list shows idle since its start is closed; a newer run is kept", () => {
+    const st = tree() // orch and wrk started at T0
+    reconcile(st, [item("wrk", "orch", "general", { busy: T0 - MIN, idle: T0 + 2 * MIN })], T0 + 3 * MIN)
+    expect(st.sessions.get("wrk")!.executing).toBe(false)
+    reconcile(st, [item("orch", "main", "orchestrator", { busy: T0 - 9 * MIN, idle: T0 - 5 * MIN })], T0 + 3 * MIN)
+    expect(st.sessions.get("orch")!.executing).toBe(true) // idle is older than this run
+  })
+
+  test("a failing or odd list changes nothing", async () => {
+    const dir = tmp()
+    const st = tree()
+    const ctx = { session: { get: async () => ({}), list: async () => { throw new Error("x") }, synthetic: async () => {} } }
+    await tick(ctx, st, { now: T0 + MIN, cfgPath: join(dir, "w.json"), board: join(dir, "board.json") })
+    expect(st.sessions.get("wrk")!.executing).toBe(true)
+    expect(() => reconcile(st, [null, {}, { id: 3 }, { id: "z" }] as any, T0)).not.toThrow()
+    expect(st.sessions.has("z")).toBe(false)
   })
 })
 
