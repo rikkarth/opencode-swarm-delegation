@@ -3,22 +3,27 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # shellcheck source=/dev/null
 . ./lib.sh
-# Case 8: a related follow-up reuses the orchestrator; an unrelated one starts a new one.
+# Case 8: a related write task reuses the orchestrator; an unrelated write task starts a new one.
+# Every prompt writes a file. A read-only lookup is a quick answer, and main may do it itself.
 sd_init 08-followups
 
 printf 'one two three\nfour five\nsix seven eight nine\nten\neleven twelve\nthirteen\nfourteen fifteen\n' > "$SD_WORK/notes.txt"
 
-sd_run_main "How many lines are in notes.txt in the current directory?"
+sd_run_main "Write the number of lines in notes.txt to lines.txt. Both files are in the current directory."
 sd_assert_run_finished
 root="$SD_ROOT"
 n1="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
 sd_assert_eq "first task: one orchestrator" 1 "$n1"
-sd_assert_match "first answer says 7 lines" '(^|[^0-9])7([^0-9]|$)' "$(sd_all_text "$SD_OUT")"
+orch1="$(sd_ids_of "$root" orchestrator | head -n1)"
+sd_assert_file "lines.txt written" "$SD_WORK/lines.txt"
+sd_assert_match "lines.txt says 7" '(^|[^0-9])7([^0-9]|$)' "$(cat "$SD_WORK/lines.txt")"
 
-sd_run_main "And how many words are in that same file?" -s "$root"
+sd_run_main "Also write the word count of notes.txt to words.txt." -s "$root"
 n2="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
 sd_assert_eq "related follow-up reuses the orchestrator" 1 "$n2"
-sd_assert_match "second answer says 15 words" '(^|[^0-9])15([^0-9]|$)' "$(sd_all_text "$SD_OUT")"
+sd_assert_eq "the orchestrator is the same session" "$orch1" "$(sd_ids_of "$root" orchestrator | head -n1)"
+sd_assert_file "words.txt written" "$SD_WORK/words.txt"
+sd_assert_match "words.txt says 15" '(^|[^0-9])15([^0-9]|$)' "$(cat "$SD_WORK/words.txt")"
 
 sd_run_main "Unrelated: create haiku.txt in the current directory with a three-line haiku about rain." -s "$root"
 n3="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
