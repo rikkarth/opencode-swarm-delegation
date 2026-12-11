@@ -106,6 +106,8 @@
   .tt.fix .n{color:var(--up)}
   .tt.man{border-color:#C9CFD3;border-left-color:#8A979F;background:#F4F6F7;border-style:dashed;border-left-style:solid}
   .tt.man .n{color:#6B7880}
+  .tt.fix.man{border-color:#C9CFD3;border-left-color:var(--up);background:#FFF7EC}
+  .tt.fix.man .n{color:var(--up)}
   .tt.live{border-color:#A9C7D8;border-left-color:#2F6F8F;background:#F2F8FB}
   .tt.live .n{color:#2F6F8F}
   .tt.sum{grid-column:span 3;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
@@ -180,14 +182,15 @@
       <text x="297" y="187" text-anchor="middle" font-size="11.5" font-weight="700">your pinned model</text>
       <text x="222" y="212" font-size="11.5" fill="#51636F">model set in agent config</text>
       <text x="222" y="228" font-size="11.5" fill="#51636F">answers quick lookups itself</text>
-      <line x1="222" y1="244" x2="380" y2="244" stroke="#D3DCE2"/>
-      <text x="222" y="262" font-size="11" fill="#51636F">permissions</text>
+      <line x1="222" y1="238" x2="380" y2="238" stroke="#D3DCE2"/>
+      <text x="222" y="254" font-size="11" fill="#51636F">permissions</text>
       <g font-size="10" class="t-mono">
-        <text x="222" y="280">subagent *</text><text x="386" y="280" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
-        <text x="222" y="297">subagent orchestrator</text><text x="386" y="297" text-anchor="end" fill="#1B7A3E" font-weight="700">allow</text>
+        <text x="222" y="270">subagent *</text><text x="386" y="270" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
+        <text x="222" y="286">subagent orchestrator</text><text x="386" y="286" text-anchor="end" fill="#1B7A3E" font-weight="700">allow</text>
+        <text x="222" y="302">edit *</text><text x="386" y="302" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
       </g>
-      <text x="222" y="318" font-size="11" font-weight="700">one request = one orchestrator</text>
-      <text x="222" y="334" font-size="11" font-weight="700">speaks as one assistant</text>
+      <text x="222" y="323" font-size="11" font-weight="700">one request = one orchestrator</text>
+      <text x="222" y="339" font-size="11" font-weight="700">speaks as one assistant</text>
 
       <!-- main <-> orch -->
       <g font-size="11" fill="#0B7F75">
@@ -277,7 +280,7 @@
 
       <!-- bubble 1 -->
       <rect x="40" y="30" width="190" height="46" rx="10" fill="#fff" stroke="#112230" stroke-width="1.5"/>
-      <text x="54" y="51" font-size="15" font-weight="700">One short ack</text>
+      <text x="54" y="51" font-size="15" font-weight="700">One acknowledgement</text>
       <text x="54" y="67" font-size="11" fill="#51636F">example: "On it.", "Checking."</text>
 
       <!-- bubble 2 -->
@@ -389,7 +392,7 @@
       <div class="tt fix man"><div class="n">13</div><div class="l">Reload dedupe</div></div>
       <div class="tt live"><div class="n">14</div><div class="l">Quick lookup</div></div>
       <div class="tt fix"><div class="n">15</div><div class="l">One voice</div></div>
-      <div class="tt sum"><div class="l">5 of 15 run again</div><div class="h">Cases 1, 2, 6, 7, 15 pass with the packaged scripts (7 is the smoke check for a trivial question). Blue: case 14, verified live only, script not run. Grey: checked manually on an earlier setup, not yet run again. Amber: failed first, then fixed.</div></div>
+      <div class="tt sum"><div class="l">5 of 15 run again</div><div class="h">Cases 1, 2, 6, 7, 15 pass with the packaged scripts. Green: pass, no fix. Amber: failed first, then fixed (dashed edge: not yet run again). Grey: checked manually, no fix. Blue: case 14, verified live only.</div></div>
     </div>
   </section>
 
@@ -440,7 +443,7 @@
     <ul>
       <li><b>Idle main: an interrupt does not get to the tree</b> (session/execution.ts:112-118). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
       <li><b>Browser tools</b> come from the attached desktop app. Subagents also get them, but only while the app is attached. Headless <code>opencode run</code> does not have them.</li>
-      <li><b>Prompts control most behaviour.</b> The prompts ask for these items, but nothing enforces them: the silence of main, one short ack (example: "On it.", "Checking."), the model choice, and ACTION first.</li>
+      <li><b>Prompts control most behaviour.</b> The prompts ask for these items, but nothing enforces them: the silence of main, one short acknowledgement, the model choice, and ACTION first.</li>
       <li class="soft">Restart dedupe: only unit tests. We did a live test of a plugin reload.</li>
       <li class="soft"><code>subagent_depth</code> is an experimental key.</li>
       <li class="soft">Codemode <code>agent()</code> and <code>llm()</code> skip the allowlist. A permission cannot block them without a deny of <code>execute</code>.</li>
