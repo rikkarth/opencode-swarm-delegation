@@ -20,7 +20,7 @@ A normal agent session shows all of its work: each tool call, each worker status
 
 With this setup, `main` shows only these items:
 
-1. one short acknowledgement ("On it.")
+1. one short acknowledgement ("On it."), when `main` sends the task to the orchestrator
 2. each ACTION, one time, when only you can do a thing (a decision, a key, an approval)
 3. the final result
 
@@ -38,7 +38,7 @@ flowchart LR
     M -->|"ack, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent and the `default_agent`. It answers pure questions itself. It sends all other requests to an orchestrator.
+- **main**: the primary agent and the `default_agent`. It answers a request itself only if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement (a lookup, not a review or a diagnosis). Example: "List open PRs and their status". A pure question that needs no tool is also answered directly. `main` gives a direct answer in one message, with no acknowledgement. If `main` is in doubt, or if it reaches 3 tool calls and is not done, it sends the task to an orchestrator with what it found. All other requests go to an orchestrator.
 - **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. Then it verifies the results and reports one time.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents.
 
@@ -179,7 +179,7 @@ Trade-off: on models that are not Claude models, these two agents do not get the
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
-| `tests/live/` | The live suite: 13 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 14 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -236,14 +236,14 @@ bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
 bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
-tests/live/run-all.sh          # 13 live cases, real LLM calls (see below)
+tests/live/run-all.sh          # 14 live cases, real LLM calls (see below)
 ```
 
 The live suite is in [tests/live](tests/live/README.md). It has one script for each case, a shared helper library, a runner, and a README with the requirements and the cost. It makes real LLM calls with `--auto` (approximately 1 to 4 minutes for each case). Thus, use a throwaway `OPENCODE_CONFIG_DIR`. The scripts refuse your real config, unless you set `SD_ALLOW_REAL_CONFIG=1`.
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6 and 7 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 13 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the four cases that we ran again with the packaged scripts.
+The table lists the 14 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the four cases that we ran again with the packaged scripts.
 
 | # | Case | Notes |
 |---|---|---|
@@ -260,6 +260,7 @@ The table lists the 13 cases. If a case failed during development, the note tell
 | 11 | Long worker, 150 s | No progress leak, no timeout |
 | 12 | Build agent starts general | Still works |
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
+| 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Not yet run with the script (verified live in a real config) |
 
 ## Credits
 

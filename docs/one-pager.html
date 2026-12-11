@@ -97,7 +97,7 @@
   code{font-family:var(--mono);font-size:.92em}
 
   /* tests */
-  .tests{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .tests{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
   .tt{border:1px solid #9CCBAE;border-left:4px solid var(--good);background:#fff;border-radius:6px;padding:4px 7px;min-height:44px;position:relative}
   .tt .n{font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--good)}
   .tt .l{font-size:11.5px;font-weight:600;line-height:1.2}
@@ -106,7 +106,7 @@
   .tt.fix .n{color:var(--up)}
   .tt.man{border-color:#C9CFD3;border-left-color:#8A979F;background:#F4F6F7;border-style:dashed;border-left-style:solid}
   .tt.man .n{color:#6B7880}
-  .tt.sum{grid-column:span 2;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
+  .tt.sum{grid-column:span 4;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
   .tt.sum .l{font-family:var(--serif);font-size:18px;font-weight:700}
   .tt.sum .h{font-family:var(--sans);font-size:10.5px;color:var(--mute)}
   .tt a{color:var(--ink);font-family:var(--mono);font-size:10px}
@@ -177,15 +177,15 @@
       <rect x="222" y="172" width="150" height="22" rx="11" fill="none" stroke="#112230" stroke-dasharray="4 3"/>
       <text x="297" y="187" text-anchor="middle" font-size="11.5" font-weight="700">your pinned model</text>
       <text x="222" y="212" font-size="11.5" fill="#51636F">model set in agent config</text>
-      <text x="222" y="228" font-size="11.5" fill="#51636F">answers pure questions itself</text>
+      <text x="222" y="228" font-size="11.5" fill="#51636F">answers quick lookups itself</text>
       <line x1="222" y1="244" x2="380" y2="244" stroke="#D3DCE2"/>
       <text x="222" y="262" font-size="11" fill="#51636F">permissions</text>
       <g font-size="10" class="t-mono">
         <text x="222" y="280">subagent *</text><text x="386" y="280" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
         <text x="222" y="297">subagent orchestrator</text><text x="386" y="297" text-anchor="end" fill="#1B7A3E" font-weight="700">allow</text>
       </g>
-      <text x="222" y="322" font-size="11.5" font-weight="700">each task, also a small task,</text>
-      <text x="222" y="337" font-size="11.5" font-weight="700">goes to an orchestrator</text>
+      <text x="222" y="322" font-size="11.5" font-weight="700">other tasks, also small ones,</text>
+      <text x="222" y="337" font-size="11.5" font-weight="700">go to an orchestrator</text>
 
       <!-- main <-> orch -->
       <g font-size="11" fill="#0B7F75">
@@ -385,7 +385,8 @@
       <div class="tt man"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
       <div class="tt man"><div class="n">12</div><div class="l">Build spawns general</div></div>
       <div class="tt fix man"><div class="n">13</div><div class="l">Reload dedupe</div></div>
-      <div class="tt sum"><div class="l">4 of 13 run again</div><div class="h">Cases 1, 2, 6, 7 pass with the packaged scripts (7 is the smoke check for a trivial question). Grey: checked manually on an earlier setup, not yet run again. Amber: failed first, then fixed.</div></div>
+      <div class="tt"><div class="n">14</div><div class="l">Quick lookup</div></div>
+      <div class="tt sum"><div class="l">4 of 14 run again</div><div class="h">Cases 1, 2, 6, 7 pass with the packaged scripts (7 is the smoke check for a trivial question). Grey: checked manually on an earlier setup, not yet run again. Amber: failed first, then fixed.</div></div>
     </div>
   </section>
 
