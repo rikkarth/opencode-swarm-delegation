@@ -44,6 +44,7 @@ Environment variables:
 | `SD_TIMEOUT` | The number of seconds before `opencode run` gets SIGINT. The default is different for each case (120 to 720) |
 | `SD_KEEP=1` | If a case fails, keep the scratch dir (jsonl output, server log) and show its path |
 | `SD_FORBIDDEN_MODEL` | Case 6: the `provider/model` that the user asks for. Default `acme/forbidden-model` |
+| `SD_QUICK_REPO` | Case 14: the `owner/name` of the public GitHub repo that `gh` lists PRs for. Default `rikkarth/opencode-swarm-delegation` |
 
 ## How it works
 
