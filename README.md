@@ -49,7 +49,7 @@ flowchart LR
     - The request needs no judgement. It is a lookup, not a review or a diagnosis.
   - Example: "List open PRs and their status". A pure question that needs no tool is also answered directly.
   - `main` gives a direct answer in one message, with no acknowledgement.
-  - If `main` is in doubt, or if it reaches 3 tool calls and is not done, it sends the task to an orchestrator with what it found. All other requests go to an orchestrator.
+  - If `main` is in doubt, it sends the task to an orchestrator. If `main` reaches 3 tool calls and is not done, it sends the task with what it found. All other requests go to an orchestrator.
 - **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. Then it verifies the results and reports one time.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents.
 
