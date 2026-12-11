@@ -187,7 +187,7 @@
         <text x="222" y="286">subagent orchestrator</text><text x="386" y="286" text-anchor="end" fill="#1B7A3E" font-weight="700">allow</text>
         <text x="222" y="302">edit *</text><text x="386" y="302" text-anchor="end" fill="#B3261E" font-weight="700">deny</text>
       </g>
-      <text x="222" y="323" font-size="11" font-weight="700">one request = one orchestrator</text>
+      <text x="222" y="323" font-size="11" font-weight="700">one task = one orchestrator</text>
       <text x="222" y="339" font-size="11" font-weight="700">speaks as one assistant</text>
 
       <!-- main <-> orch -->
@@ -444,7 +444,7 @@
     <ul>
       <li><b>Idle main: an interrupt does not get to the tree</b> (session/execution.ts:112-118). Interrupt the orchestrator, or stop <code>opencode run</code>.</li>
       <li><b>Browser tools</b> come from the attached desktop app. Subagents also get them, but only while the app is attached. Headless <code>opencode run</code> does not have them.</li>
-      <li><b>Prompts control most behaviour</b> (nothing enforces it): silence, one acknowledgement, one voice, one orchestrator for each request, no file work in main, the model choice, ACTION first.</li>
+      <li><b>Prompts control most behaviour</b> (nothing enforces it): silence, one acknowledgement, one voice, one orchestrator for each task, no file work in main, the model choice, ACTION first.</li>
       <li class="soft">Restart dedupe: only unit tests. We did a live test of a plugin reload.</li>
       <li class="soft"><code>subagent_depth</code> is an experimental key.</li>
       <li class="soft">Codemode <code>agent()</code> and <code>llm()</code> skip the allowlist. A permission cannot block them without a deny of <code>execute</code>.</li>

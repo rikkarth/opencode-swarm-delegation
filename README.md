@@ -2,7 +2,9 @@
 
 Status: v0.1.x, experimental. This project uses `experimental.subagent_depth`. It also uses prompts, and the model does not always obey them (see [Known limits](#known-limits)).
 
-This project is an agent system for [OpenCode](https://opencode.ai) with three levels: main, orchestrator and workers. You talk to `main`. `main` sends each task to one `orchestrator`. The orchestrator divides the work between worker subagents. The noise stays in the middle level.
+This project is an agent system for [OpenCode](https://opencode.ai) with three levels: main, orchestrator and workers. You talk to `main`. `main` sends each task to one `orchestrator`. The orchestrator divides the units of the task between worker subagents. The noise stays in the middle level.
+
+Terms: a request is what you ask in one message. A task is one goal. A unit is one part of a task (a file, a repo or a topic). One request can have several tasks, and one task can have several units.
 
 We tested it on OpenCode v2.4.5 (the V2 config format: top-level `agents`, `permissions` arrays). This project is not related to the OpenCode team.
 
@@ -24,7 +26,7 @@ With this setup, `main` shows only these items:
 2. each ACTION, one time, when only you can do a thing (a decision, a key, an approval)
 3. the final result
 
-`main` also writes text for an error or a refusal that stops the work (for example, a model that is not on the allowlist).
+`main` also writes text for an error or a refusal that stops the work (for example, a model that is not on the allowlist). It also writes text if the last running work ends with no text response. Then it reports what it knows.
 
 Worker output, progress lines and retries stay between the orchestrator and its workers.
 
@@ -42,18 +44,18 @@ flowchart LR
     M -->|"acknowledgement, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends one request to one orchestrator, also if the request has several independent units. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. Each of these tools sets `permission: "edit"` (`packages/core/src/tool/plugin/edit.ts:275,277`, `write.ts:50,52` and `patch.ts:70,72`), and the host removes a tool when its permission is denied (`packages/core/src/tool.ts:669`). `main` keeps its read tools for quick answers.
+- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends each task to one orchestrator, also if the task has several independent units. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. Each of these tools sets `permission: "edit"` (`packages/core/src/tool/plugin/edit.ts:275,277`, `write.ts:50,52` and `patch.ts:70,72`), and the host removes a tool when its permission is denied (`packages/core/src/tool.ts:669`). `main` keeps its read tools for quick answers.
   - `main` answers a request itself only if all five conditions are true:
     - The request is read-only. A request to create or change a file, or to run a command that changes state, always goes to an orchestrator. This is true also if the rest of the request is a quick lookup.
     - The request needs a maximum of 3 tool calls, all from one source.
     - The request takes seconds.
     - The output is small.
     - The request needs no judgement. It is a lookup, not a review or a diagnosis.
-  - Example: "List open PRs and their status". A pure question that needs no tool is also answered directly.
+  - Example: "List open PRs and their status". A pure question that needs no tool and has a short answer is also answered directly.
   - `main` gives a direct answer in one message, with no acknowledgement.
   - If `main` is in doubt, it sends the task to an orchestrator. If `main` reaches 3 tool calls and is not done, it sends the task with what it found. All other requests go to an orchestrator.
-- **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. It uses its own tools only for cheap checks after a worker reports (read, grep, glob, and after a worker reports, one read-only `execute` get call). It never does a unit itself, and it never tells `main` that it cannot write a file: it starts a `general` worker. Then it reports one time. It starts each ACTION line exactly with `ACTION:`, without a number, because the plugin matches only that form.
-- **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents. A unit that writes a file, changes a repo or runs a command goes to `general`. `explore` is read-only.
+- **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. It starts the workers first: it does not read the inputs before it dispatches. It has no shell tool and does not run a command through `execute`: it dispatches a `general` worker, also if the task has one unit. It uses its own tools only for cheap checks after a worker reports: read, grep, glob and one read-only `execute` get call. It never does a unit itself, and it never tells `main` that it cannot write a file: it starts a `general` worker. Then it reports one time. It starts each ACTION line exactly with `ACTION:`, without a number. The plugin does not match forms such as `ACTION 2:`. One ACTION is one line.
+- **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents. `explore` does read-only search only. `general` does everything else: writes, repo changes, commands, research and multi-step work.
 
 ## Requirements
 
@@ -231,10 +233,12 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - `main` stays silent about progress.
   - `main` sends one short acknowledgement.
   - `main` speaks as one assistant. It does not name workers.
-  - `main` sends one request to one orchestrator.
+  - `main` sends each task to one orchestrator.
   - `main` sends each request to create or change a file to an orchestrator. A shell command of `main` can still change a file. Only the prompt stops this.
   - The orchestrator selects a model.
   - The orchestrator sends the ACTION first.
+  - The orchestrator dispatches first. It uses its own tools (read, grep, glob and one read-only `execute` get call) only after a worker reports. Nothing blocks its other `execute` calls.
+  - The wording "failed" and "I could not verify X" is prompt-only, in `main` and in the orchestrator. The rule that `main` quotes no tool errors is also prompt-only.
 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
@@ -283,7 +287,7 @@ The table lists the 15 cases. If a case failed during development, the note tell
 | 12 | Build agent starts general | Still works |
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
 | 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Scripted run: pass |
-| 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one request goes to one orchestrator. Scripted run: pass |
+| 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
 
 ## Credits
 
