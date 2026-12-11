@@ -4,6 +4,7 @@
 
 Review fixes, round 3.
 
+- Fix: the orchestrator repeated an ACTION. In one run, its final report sent an ACTION again that it had sent during the run, with a new item in the same line. Then `main` listed the old action again. Now the final report of the orchestrator holds only ACTIONs that it has not sent before, and each new item has its own `ACTION:` line. It numbers its ACTIONs in the order that it sends them, and it refers to an earlier one only by its number ("open action 1 still pending"). The rule of `main` is now explicit: an action that you already saw is never shown again as a new numbered item. `main` refers to it only by its number.
 - The exception in the "speak as one assistant" rule of `main` is smaller. `main` now names who did the work only if you ask how it did the work. Before, it also named them "if it matters to a decision". That wording was too open. Failures stay covered by the rule "In every case, write 'I could not verify X', not 'the worker failed'".
 
 Review fixes, round 2.
