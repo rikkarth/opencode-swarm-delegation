@@ -37,10 +37,19 @@ flowchart LR
     G -->|"last reply text"| O
     E -->|"last reply text"| O
     O -->|"ACTION at once, then final report"| M
-    M -->|"ack, ACTIONs, final result"| U
+    M -->|"acknowledgement, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends one request to one orchestrator, also if the request has several independent units. It answers a request itself only if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement (a lookup, not a review or a diagnosis). Example: "List open PRs and their status". A pure question that needs no tool is also answered directly. `main` gives a direct answer in one message, with no acknowledgement. If `main` is in doubt, or if it reaches 3 tool calls and is not done, it sends the task to an orchestrator with what it found. All other requests go to an orchestrator.
+- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends one request to one orchestrator, also if the request has several independent units. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. `main` keeps its read tools for quick answers.
+  - `main` answers a request itself only if all five conditions are true:
+    - The request is read-only. A request to create or change a file, or to run a command that changes state, always goes to an orchestrator. This is true also if the rest of the request is a quick lookup.
+    - The request needs a maximum of 3 tool calls, all from one source.
+    - The request takes seconds.
+    - The output is small.
+    - The request needs no judgement. It is a lookup, not a review or a diagnosis.
+  - Example: "List open PRs and their status". A pure question that needs no tool is also answered directly.
+  - `main` gives a direct answer in one message, with no acknowledgement.
+  - If `main` is in doubt, or if it reaches 3 tool calls and is not done, it sends the task to an orchestrator with what it found. All other requests go to an orchestrator.
 - **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. Then it verifies the results and reports one time.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents.
 
@@ -221,6 +230,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - `main` sends one short acknowledgement.
   - `main` speaks as one assistant. It does not name workers.
   - `main` sends one request to one orchestrator.
+  - `main` sends each request to create or change a file to an orchestrator. A shell command of `main` can still change a file. Only the prompt stops this.
   - The orchestrator selects a model.
   - The orchestrator sends the ACTION first.
 
@@ -253,7 +263,7 @@ The live suite is in [tests/live](tests/live/README.md). It has one script for e
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7 and 15 pass (case 7 is the smoke check for a trivial question). We checked case 14 live in a real config, but we did not run its script. We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 15 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the five cases that we ran again with the packaged scripts. Together: 15 cases = 5 scripted + 1 verified live only (case 14) + 9 manual.
+The table lists the 15 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the five cases that we ran again with the packaged scripts. The 15 cases are 5 scripted, 1 verified live only (case 14) and 9 manual.
 
 | # | Case | Notes |
 |---|---|---|
