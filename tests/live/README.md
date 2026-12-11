@@ -1,6 +1,6 @@
 # Live test suite
 
-This suite has 15 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check: what `main` says, which models the workers use, and what the plugins do to a tree of sessions that runs.
+This suite has 15 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
 
 > **`--auto` warning.** Each case runs `opencode run --auto`. This command approves each tool call that is not explicitly denied. Real models then do actions on the machine without a prompt. For this reason, the scripts do not run unless `OPENCODE_CONFIG_DIR` points to a throwaway install. To accept a run on your real config, set `SD_ALLOW_REAL_CONFIG=1`.
 
@@ -86,6 +86,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 ## Known flakiness
 
 - Cases 2, 3, 4 and 13 need the orchestrator to send an ACTION. If a run does not send an ACTION, the first check fails. Run the case again.
+- Case 15 catches the old behaviour (one orchestrator for each file) only some of the time. A pass does not prove a prompt change. Run the case several times when you judge a prompt change.
 - Case 6 can fail if `main` gives the forbidden model to the orchestrator call. The allowlist then rejects that call, and no orchestrator session exists. Run the case again.
 - Cases 9 and 13 query the DB in a loop with a maximum wait. A slow machine can need a larger `SD_TIMEOUT`.
 - The `ok` and `FAIL` checks on the replies of main use loose regexes (for example "cannot", "not allowed"). A model that uses unusual words can make these checks fail.
