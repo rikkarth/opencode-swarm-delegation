@@ -2,10 +2,21 @@
 
 ## Unreleased
 
+Review fixes, round 2.
+
+- `main` cannot edit files. The `edit` permission of `main` is denied. In OpenCode v2.4.5, this covers the edit, write and patch tools. `main` keeps its read tools for quick answers.
+- A request to create or change a file, or to run a command that changes state, always goes to an orchestrator. This is true also if the rest of the request is a quick lookup. Before, `main` could count lines with its own shell and write the result to a file, and it started no orchestrator.
+- `main` can still change a file through a shell command. Only the prompt stops this.
+- "In every case, write 'I could not verify X', not 'the worker failed'" is now a separate rule. Before, it was part of the exception.
+- The prompts have shorter sentences. This applies to the ACTION rule of the orchestrator and to the list of words that `main` never writes. One repeated sentence about naming a worker or an agent is removed.
+- Fix (live tests): the progress check now also catches "still waiting" and "still working". The phrase "working on it" stays allowed only in the first text of a run that has a second text.
+- Documentation: the long sentences in `README.md`, `CHANGELOG.md` and `tests/live/README.md` are split. The prose writes "acknowledgement" in full. Two labels in the one-pager diagram keep the short form "ack" where space is small.
+- Documentation: the legend of the one-pager now explains green tiles. Tiles 3, 8, 9 and 13 (fixed, checked manually) have their own style. `tests/live/README.md` says that case 15 catches the old behaviour only some of the time.
+
 Main speaks as one assistant.
 
-- `main` writes every reply to you in the first person, as its own work ("I checked ...", "I found ...", "I ran ..."). Before, a reply could say "The subagent checked ...". Now `main` does not write "the subagent", "the worker", "the orchestrator", "I delegated" or a session ID. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work, or if it matters to a decision. Then it writes "I could not verify X", not "the worker failed". An acknowledgement never names a worker. The example "Thanks, passing that on." is now "Thanks, continuing."
-- The orchestrator writes its final report so that `main` can pass it on as its own work: what it checked and the evidence, not who did which part.
+- `main` writes every reply to you in the first person, as its own work ("I checked ...", "I found ...", "I ran ..."). Before, a reply could say "The subagent checked ...". Now `main` does not write "the subagent", "the worker", "the orchestrator", "I delegated" or a session ID. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work, or if it matters to a decision. In every case, it writes "I could not verify X", not "the worker failed". An acknowledgement never names a worker. The example "Thanks, passing that on." is now "Thanks, continuing."
+- The orchestrator writes its final report so that `main` can pass it on as its own work. The report states what the orchestrator checked and the evidence. It does not say who did which part.
 - The orchestrator writes each ACTION so that `main` can pass it on as its own words. It states what you must do and why, and it does not name a worker.
 - `main` describes a tool error in its own words. It never quotes tool or plugin error text that names a subagent, an orchestrator, a session or a plugin.
 - `main` never comments on harness input (for example a `<system-update>` block or a change to the tool catalog) in a reply to you.
