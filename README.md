@@ -26,6 +26,8 @@ With this setup, `main` shows only these items:
 
 Worker output, progress lines and retries stay between the orchestrator and its workers.
 
+`main` also speaks as one assistant. It writes in the first person ("I checked ...", "I found ...", "I ran ..."). It reports the work as its own. It does not write "the subagent", "the worker" or "the orchestrator", and it does not show session IDs. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work, or if it matters to a decision.
+
 ```mermaid
 flowchart LR
     U["You"] -->|"ask"| M["main<br/>primary agent"]
@@ -179,7 +181,7 @@ Trade-off: on models that are not Claude models, these two agents do not get the
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
-| `tests/live/` | The live suite: 14 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 15 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -214,7 +216,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 
 ## Known limits
 
-- **Prompts control most of the behaviour.** The prompts ask for these behaviours, but nothing enforces them: `main` stays silent about progress, `main` sends one short acknowledgement, the orchestrator selects a model, and the orchestrator sends the ACTION first. These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
+- **Prompts control most of the behaviour.** The prompts ask for these behaviours, but nothing enforces them: `main` stays silent about progress, `main` sends one short acknowledgement, `main` speaks as one assistant (it does not name workers), the orchestrator selects a model, and the orchestrator sends the ACTION first. These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
 - **Codemode `agent()` and `llm()` skip the allowlist.** The plugin checks only the subagent tool. This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
 - **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.
@@ -236,14 +238,14 @@ bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
 bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
-tests/live/run-all.sh          # 14 live cases, real LLM calls (see below)
+tests/live/run-all.sh          # 15 live cases, real LLM calls (see below)
 ```
 
 The live suite is in [tests/live](tests/live/README.md). It has one script for each case, a shared helper library, a runner, and a README with the requirements and the cost. It makes real LLM calls with `--auto` (approximately 1 to 4 minutes for each case). Thus, use a throwaway `OPENCODE_CONFIG_DIR`. The scripts refuse your real config, unless you set `SD_ALLOW_REAL_CONFIG=1`.
 
-We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6 and 7 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
+We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 14 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the four cases that we ran again with the packaged scripts.
+The table lists the 15 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the five cases that we ran again with the packaged scripts.
 
 | # | Case | Notes |
 |---|---|---|
@@ -261,6 +263,7 @@ The table lists the 14 cases. If a case failed during development, the note tell
 | 12 | Build agent starts general | Still works |
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
 | 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Not yet run with the script (verified live in a real config) |
+| 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Scripted run: pass |
 
 ## Credits
 

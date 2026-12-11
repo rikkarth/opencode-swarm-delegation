@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Main speaks as one assistant.
+
+- `main` writes every reply to you in the first person, as its own work ("I checked ...", "I found ...", "I ran ..."). Before, a reply could say "The subagent checked ...". Now `main` does not write "the subagent", "the worker", "the orchestrator", "I delegated" or a session ID. It keeps the facts and the evidence, and removes only who did the work. It names who did the work only if you ask how it did the work, or if it matters to a decision. Then it writes "I could not verify X", not "the worker failed". An acknowledgement never names a worker. The example "Thanks, passing that on." is now "Thanks, continuing."
+- The orchestrator writes its final report so that `main` can pass it on as its own work: what it checked and the evidence, not who did which part.
+- New live case 15 (`tests/live/15-one-voice.sh`): two files to summarise. Both outputs must exist. The text of `main` must not match `subagent|sub-agent|worker|orchestrator|delegat|ses_…|handed|background`.
+- Documentation: `README.md`, `docs/how-the-pieces-talk.md`, `docs/one-pager.html` and `tests/live/README.md` state the new rule.
+
 Quick answers and exact scope.
 
 - `main` answers a request itself only if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement. Before, `main` answered only pure questions that need no tool. `main` sends all other requests to the orchestrator. If `main` is in doubt, it sends the task. If `main` reaches 3 tool calls and is not done, it stops and sends the task with what it found. A direct answer is one message, with no acknowledgement.

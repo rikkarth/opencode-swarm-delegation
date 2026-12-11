@@ -86,5 +86,6 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 ## Known flakiness
 
 - Cases 2, 3, 4 and 13 need the orchestrator to send an ACTION. If a run does not send an ACTION, the first check fails. Run the case again.
+- Case 6 can fail if `main` gives the forbidden model to the orchestrator call. The allowlist then rejects that call, and no orchestrator session exists. Run the case again.
 - Cases 9 and 13 query the DB in a loop with a maximum wait. A slow machine can need a larger `SD_TIMEOUT`.
 - The `ok` and `FAIL` checks on the replies of main use loose regexes (for example "cannot", "not allowed"). A model that uses unusual words can make these checks fail.
