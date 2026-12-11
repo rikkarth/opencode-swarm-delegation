@@ -97,6 +97,14 @@ describe("orchestrator-quiet", () => {
     const mod = await import("../../plugins/orchestrator-quiet.ts")
     expect(mod.actionLines("done.\n1. **ACTION: a**\n> `ACTION: b`\nnot ACTION: c")).toEqual(["ACTION: a**", "ACTION: b`"])
   })
+
+  test("actionLines matches only the exact \"ACTION:\" format, which the orchestrator prompt requires", async () => {
+    const mod = await import("../../plugins/orchestrator-quiet.ts")
+    // The prompt tells the orchestrator to start each line with "ACTION:" and to write no number.
+    expect(mod.actionLines("ACTION: the ACME key is needed")).toEqual(["ACTION: the ACME key is needed"])
+    // A numbered form is not an ACTION line, so the plugin would not relay it.
+    expect(mod.actionLines("ACTION 2: provide the key\nACTION #2: provide the key")).toEqual([])
+  })
 })
 
 const withConfigDir = async (content: unknown, fn: () => Promise<void>) => {
