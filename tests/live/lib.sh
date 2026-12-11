@@ -276,8 +276,11 @@ sd_assert_main_only_delegates() {
 # The acknowledgement of main may say "Sure, working on it." (the prompt allows it). So the
 # phrase "working on it" is allowed in the first text of a run that has a second text. Every
 # other text gets the full check. The first text still gets all the other patterns,
-# including "still waiting" and "still working".
-SD_PROGRESS_RE='PROGRESS|still (running|waiting|working)|in progress|dispatched|workers? (is|are) (running|working)'
+# including "still running" and "still waiting on <a job>".
+# "still waiting on/for" is progress only when a job word follows (job, worker, summary,
+# result, report, task, check, run, one). Waiting on the user, a key or an input is a
+# correct result, so it is not a match.
+SD_PROGRESS_RE='PROGRESS|still (running|working)|in progress|dispatched|workers? (is|are) (running|working)|still waiting (on|for) ([a-z_-]+ ){0,2}(jobs?|workers?|summar(y|ies)|results?|reports?|tasks?|checks?|runs?|ones?)([^a-z]|$)'
 sd_assert_no_progress_text() { # JSONL...
   local f n first rest
   first="" rest=""
