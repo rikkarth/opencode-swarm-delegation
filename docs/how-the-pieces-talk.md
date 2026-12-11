@@ -26,7 +26,7 @@ sequenceDiagram
 
 ## Steps
 
-1. **Acknowledgement.** `main` sends the task to the orchestrator. Then `main` sends you one short line ("On it."). It does not repeat the task, the plan or the models, and it does not name a worker.
+1. **Acknowledgement.** `main` sends the task to ONE orchestrator, also if the task has several independent units. The orchestrator divides the units between workers. Then `main` sends you one short line ("On it."). It does not repeat the task, the plan or the models, and it does not name a worker.
 
    **Direct answer.** `main` does not start an orchestrator if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement. Then `main` runs the lookup (example: `gh pr list`) and sends the whole answer in ONE message, with no acknowledgement. If `main` is in doubt, or if it makes 3 tool calls and is not done, it sends the task to the orchestrator with what it found.
 2. **Dispatch.** The orchestrator has no edit tools and no shell tools. It starts one worker for each unit of work, all in the same turn. Each worker gets a model and an effort from the allowlist. The orchestrator does exactly what the task asks. Each worker gets the same scope and is told what NOT to collect. The orchestrator writes optional extras as one offer at the end of the final report.
