@@ -26,6 +26,7 @@
 - **Live test, case 8 rewritten.** Every prompt now writes a file, because `main` may answer a read-only lookup itself. The first task writes `lines.txt`. A related task writes `words.txt` and must use the same orchestrator. An unrelated task writes `haiku.txt` and must start a second orchestrator. The check that `main` uses only the subagent tool stays, because delegation is now always expected.
 - **Live tests, progress check.** "still waiting on" and "still waiting for" now match only when a job word follows (job, worker, summary, result, report, task, check, run, one). "still waiting on the keys" and "still waiting for ACME_MAPS_KEY" are a correct final result, so they no longer match.
 - **Documentation.** `README.md`, `docs/how-the-pieces-talk.md`, `docs/one-pager.html` and `tests/live/README.md` state these rules and the correct test counts. The known limits also list three prompt-only rules. They are the tool limit of the orchestrator, the wording for a failed or unverified result, and the rule on tool errors. Long sentences are split.
+- **Service routing.** The `main` and `orchestrator` prompts have a new `SERVICES:` rule. The task states the goal, not the tool, unless the user named the tool. For a named product or URL, the worker checks its MCP, skill or CLI before any browser. If it finds no tool, or gets a 401, the orchestrator sends an `ACTION:` line. The orchestrator does not switch to the browser. Nothing enforces this rule.
 
 ## 0.1.1 - 2026-12-10
 

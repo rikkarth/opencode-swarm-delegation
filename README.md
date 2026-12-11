@@ -238,6 +238,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - The orchestrator selects a model.
   - The orchestrator sends the ACTION first.
   - The orchestrator dispatches first. It uses its own tools (read, grep, glob and one read-only `execute` get call) only after a worker reports. Nothing blocks its other `execute` calls.
+  - The `SERVICES:` rule is prompt-only. It sends a worker to the MCP, skill or CLI of a named product before the browser.
   - The wording "failed" and "I could not verify X" is prompt-only, in `main` and in the orchestrator. The rule that `main` quotes no tool errors is also prompt-only.
 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
