@@ -191,6 +191,7 @@ Trade-off: on models that are not Claude models, these two agents do not get the
 | `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist |
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
+| `plugins/swarm-watchdog.ts` | Writes a board of the running sessions and warns `main` about subagents that run for a long time without a sign of progress. The installer does not copy it yet |
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
@@ -217,6 +218,8 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
 
 `orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 30, set in `models.json`). At the timeout, it logs a warning and lets the session go idle. In the message to `main`, the plugin XML-escapes the ACTION text (`&`, `<`, `>`).
+
+`swarm-watchdog` is a fourth plugin that never interrupts a session. Every `tick_s` seconds (default 60) it writes the running sessions to `~/.local/state/swarm/board.json`. If a subagent runs for more than `stall_min` minutes (default 30) and has not written a `PROGRESS:` or `ACTION:` line or a result for that time, it sends one `WATCHDOG:` message to the session's root and one to its direct parent, then at most one more for each further `stall_min` window. It reads `swarm-delegation/watchdog.json` on each tick (`{"enabled": true, "stall_min": 30, "tick_s": 60}`, and `"enabled": false` turns it off).
 
 `subagent-cascade` keeps only the children whose `parentID` matches the session that it examines. After it interrupts the descendants, it waits a maximum of 2 s for their cancelled reports. Then it interrupts the orchestrator again, but only if these two conditions are true:
 

@@ -30,6 +30,9 @@
 - **Long-running work.** The orchestrator prompt has a new section, "Long-running work". Each worker brief must include a time budget, `PROGRESS:` lines, `timeout` on every wait, and no `pgrep -f` or `pkill -f` to wait or stop. Background processes are tracked by PID. Units over 15 minutes are split. CI waits go to a cheap worker. Only the landing step runs one PR at a time.
 - **Watchdog lines.** The orchestrator handles a `WATCHDOG:` line. It checks the worker with `swarm-status`, aborts a stuck worker with `swarm-abort`, and dispatches the unit again with a smaller scope.
 - **Status in `main`.** `main` runs `swarm-status` and `pr-board` itself when you ask for status. It acts on a `WATCHDOG:` line and may use `swarm-abort`. The silence rules do not change.
+- **Watchdog plugin.** The new plugin `plugins/swarm-watchdog.ts` (OpenCode 2.4.5) follows the session events. Every `tick_s` seconds, it writes a board of the running sessions to `~/.local/state/swarm/board.json`. The env `SWARM_BOARD_PATH` changes the path.
+  A subagent can run for more than `stall_min` minutes with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends a `WATCHDOG:` message to its root and to its parent. It sends a maximum of one message per `stall_min` window and 6 per run. It never interrupts a session.
+  The config is `swarm-delegation/watchdog.json` (`enabled`, `stall_min`, `tick_s`). The plugin creates it with defaults when it is missing. The installer does not copy the plugin yet.
 
 ## 0.1.1 - 2026-12-10
 
