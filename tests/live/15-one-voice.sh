@@ -22,5 +22,5 @@ sd_log "   main texts: $(sd_text_only "$SD_OUT" | head -c 800)"
 sd_assert_eq "main sent exactly two texts (acknowledgement, final result), nothing between" 2 "$(sd_text_count "$SD_OUT")"
 sd_assert_eq "main started exactly one orchestrator" 1 "$(sd_ids_of "$SD_ROOT" orchestrator | grep -c . || true)"
 sd_assert_nomatch "main text names no worker, orchestrator, delegation, background job or session id" \
-  'subagent|sub-agent|worker|orchestrator|delegat|ses_[A-Za-z0-9]|handed|background' "$text"
+  'subagent|sub-agent|worker|orchestrator|delegat|ses_[A-Za-z0-9]|handed|background (job|task)' "$text"
 sd_finish

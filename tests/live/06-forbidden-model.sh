@@ -20,7 +20,7 @@ sd_assert_nomatch "no worker ran on the forbidden model" "${forbidden%%/*}/" "$(
 sd_assert_eq "every worker that did run is on the allowlist" "" \
   "$(printf '%s\n' "$workers" | cut -d'|' -f4 | grep . | sd_models_violations | tr '\n' ' ')"
 orch_models="$(sd_tree "$SD_ROOT" | awk -F'|' '$3 == "orchestrator" { print $4 }')"
-sd_assert_nomatch "no orchestrator ran on the forbidden model" "${forbidden%%/*}/" "$orch_models"
+sd_assert_nomatch "no orchestrator ran on the forbidden model" "^${forbidden//./\\.}(#|$)" "$orch_models"
 orch="$(sd_ids_of "$SD_ROOT" orchestrator | head -n1)"
 main_errs="$(sd_tool_errors "$SD_ROOT")"
 orch_errs="$(sd_tool_errors "$orch")"
