@@ -51,6 +51,7 @@ Environment variables:
 
 - **Run main.** `opencode run --standalone --archived --auto --agent main --format json --title sd-<case>`, from a scratch work dir. `--standalone` gives a private server that uses `OPENCODE_CONFIG_DIR`. `--archived` keeps the sessions out of your session list.
 - **The text of main.** The scripts read it from the jsonl events (`type: text`).
+- **The progress check.** `sd_assert_no_progress_text` looks for status chatter in the texts of main: `PROGRESS`, "still running", "still waiting", "still working", "in progress", "dispatched" and "workers are running". The phrase "working on it" is allowed only in the first text of a run that has a second text. The phrases "still waiting on you" and "still waiting for you" are not progress. They are a correct final result, because they tell the user that the user must act. The check removes them from every text after the first one before it looks for chatter. The match is case-insensitive.
 - **The tree.** The scripts do read-only queries on the OpenCode session DB. The path of the DB comes from `opencode debug paths` (the `db` line). The scripts do not hard-code it. Tables: `session_v2` (id, parent_id, agent, model, title), `session_message`, `session_part` (tool calls and their errors).
 - **Cleanup.** An `EXIT` trap does the cleanup:
   - It deletes the sessions of the case with `opencode session delete`. The children go with the root.

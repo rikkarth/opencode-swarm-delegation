@@ -291,7 +291,8 @@ sd_assert_no_progress_text() { # JSONL...
     fi
   done
   # "still waiting on you" is a correct final result: it says that the user must act.
-  rest="$(printf '%s' "$rest" | sed -E 's/still waiting (on|for) you(r)?([^[:alnum:]]|$)/\3/Ig')"
+  # The match is case-insensitive. Lowercase first: the sed `I` flag is GNU-only.
+  rest="$(printf '%s' "$rest" | tr '[:upper:]' '[:lower:]' | sed -E 's/still waiting (on|for) you(r)?([^[:alnum:]]|$)/\3/g')"
   sd_assert_nomatch "main shows no progress or status chatter" \
     "$SD_PROGRESS_RE|working on it" "$rest"
   sd_assert_nomatch "the acknowledgement of main shows no progress or status chatter" \
