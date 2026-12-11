@@ -20,9 +20,11 @@ A normal agent session shows all of its work: each tool call, each worker status
 
 With this setup, `main` shows only these items:
 
-1. one short acknowledgement ("On it."), when `main` sends the task to the orchestrator
+1. one short acknowledgement ("On it."), when `main` sends the task to the orchestrator, and again after you answer an open action
 2. each ACTION, one time, when only you can do a thing (a decision, a key, an approval)
 3. the final result
+
+`main` also writes text for an error or a refusal that stops the work (for example, a model that is not on the allowlist).
 
 Worker output, progress lines and retries stay between the orchestrator and its workers.
 
@@ -50,7 +52,7 @@ flowchart LR
   - Example: "List open PRs and their status". A pure question that needs no tool is also answered directly.
   - `main` gives a direct answer in one message, with no acknowledgement.
   - If `main` is in doubt, it sends the task to an orchestrator. If `main` reaches 3 tool calls and is not done, it sends the task with what it found. All other requests go to an orchestrator.
-- **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. Then it verifies the results and reports one time.
+- **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. It uses its own tools only for cheap checks after a worker reports (read, grep, glob, and after a worker reports, one read-only `execute` get call). It never does a unit itself, and it never tells `main` that it cannot write a file: it starts a `general` worker. Then it reports one time. It starts each ACTION line exactly with `ACTION:`, without a number, because the plugin matches only that form.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents. A unit that writes a file, changes a repo or runs a command goes to `general`. `explore` is read-only.
 
 ## Requirements
@@ -272,7 +274,7 @@ The table lists the 15 cases. If a case failed during development, the note tell
 | 3 | Two ACTIONs | Fixed: send every new ACTION, not only the ACTIONs of the last turn |
 | 4 | Answer to ACTION | Same orchestrator session, work continues |
 | 5 | Worker failure | Clean report, no hang |
-| 6 | Forbidden model | Blocked by the allowlist. Main says that the model is not allowed. Scripted run: pass |
+| 6 | Forbidden model | Blocked by the allowlist, or refused by main before any call. Main says that the model is not allowed. Scripted run: pass |
 | 7 | Trivial question | Answered directly, no tools. Scripted run: pass |
 | 8 | Related and unrelated follow-up | Fixed: reuse through sessionID, new orchestrator for an unrelated follow-up |
 | 9 | Interrupt | Fixed: cascade plugin, workers stop in 0.2 s |
