@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Quick answers and exact scope.
+
+- `main` answers a request itself only if all five conditions are true: the request is read-only, it needs a maximum of 3 tool calls from one source, it takes seconds, the output is small, and it needs no judgement. Before, `main` answered only pure questions that need no tool. `main` sends all other requests to the orchestrator. If `main` is in doubt, it sends the task. If `main` reaches 3 tool calls and is not done, it stops and sends the task with what it found. A direct answer is one message, with no acknowledgement.
+- The orchestrator does exactly what the task asks. It gives each worker the same scope and tells it what NOT to collect. It writes optional extras as one offer at the end of the final report.
+- New live case 14 (`tests/live/14-quick-answer.sh`): "List open PRs and their status" gets one message, a maximum of 3 tool calls, and no orchestrator. It needs `gh` with a login. We verified the behaviour live in a real config. We did not yet run the script. Case 7 stays valid (a question that needs no tool).
+- Documentation: `README.md`, `docs/how-the-pieces-talk.md`, `docs/one-pager.html` and `tests/live/README.md` state the new rule.
+
 ## 0.1.1 - 2026-12-10
 
 Security and robustness fixes from a public audit, and corrections to the documentation.
