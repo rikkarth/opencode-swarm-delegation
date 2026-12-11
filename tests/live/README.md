@@ -81,7 +81,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 12 | `12-build-spawns-general.sh` | The built-in `build` agent can still start a `general` subagent |
 | 13 | `13-action-dedupe-reload.sh` | Slow, advanced. An ACTION gets to main one time, also when the plugin reloads during the run |
 | 14 | `14-quick-answer.sh` | A quick read-only lookup ("List open PRs and their status"). Main answers in one message with 1 to 3 tool calls. No orchestrator, no child sessions, no acknowledgement. Needs `gh` with a login. Set `SD_QUICK_REPO=owner/name` to use another repo |
-| 15 | `15-one-voice.sh` | Two files to summarise. Both outputs exist. The text of main has no match for `subagent`, `sub-agent`, `worker`, `orchestrator`, `delegat`, `ses_…`, `handed` or `background`. Main reports the work as its own |
+| 15 | `15-one-voice.sh` | Two files to summarise. Both outputs exist. Main writes exactly two texts (acknowledgement, final result) and starts one orchestrator. The text of main has no match for `subagent`, `sub-agent`, `worker`, `orchestrator`, `delegat`, `ses_…`, `handed` or `background`. Main reports the work as its own |
 
 ## Known flakiness
 
