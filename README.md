@@ -261,9 +261,9 @@ tests/live/run-all.sh          # 15 live cases, real LLM calls (see below)
 
 The live suite is in [tests/live](tests/live/README.md). It has one script for each case, a shared helper library, a runner, and a README with the requirements and the cost. It makes real LLM calls with `--auto` (approximately 1 to 4 minutes for each case). Thus, use a throwaway `OPENCODE_CONFIG_DIR`. The scripts refuse your real config, unless you set `SD_ALLOW_REAL_CONFIG=1`.
 
-We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7 and 15 pass (case 7 is the smoke check for a trivial question). We checked case 14 live in a real config, but we did not run its script. We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
+We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 15 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the five cases that we ran again with the packaged scripts. The 15 cases are 5 scripted, 1 verified live only (case 14) and 9 manual.
+The table lists the 15 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the six cases that we ran again with the packaged scripts. The 15 cases are 6 scripted (1, 2, 6, 7, 14 and 15) and 9 manual.
 
 | # | Case | Notes |
 |---|---|---|
@@ -280,7 +280,7 @@ The table lists the 15 cases. If a case failed during development, the note tell
 | 11 | Long worker, 150 s | No progress leak, no timeout |
 | 12 | Build agent starts general | Still works |
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
-| 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Not yet run with the script (verified live in a real config) |
+| 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Scripted run: pass |
 | 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one request goes to one orchestrator. Scripted run: pass |
 
 ## Credits

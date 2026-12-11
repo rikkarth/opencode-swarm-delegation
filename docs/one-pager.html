@@ -108,8 +108,6 @@
   .tt.man .n{color:#6B7880}
   .tt.fix.man{border-color:#C9CFD3;border-left-color:var(--up);background:#FFF7EC}
   .tt.fix.man .n{color:var(--up)}
-  .tt.live{border-color:#A9C7D8;border-left-color:#2F6F8F;background:#F2F8FB}
-  .tt.live .n{color:#2F6F8F}
   .tt.sum{grid-column:span 3;border:1px solid var(--line);border-left:4px solid var(--ink);background:var(--panel)}
   .tt.sum .l{font-family:var(--serif);font-size:18px;font-weight:700}
   .tt.sum .h{font-family:var(--sans);font-size:10.5px;color:var(--mute)}
@@ -317,11 +315,12 @@
 
       <!-- plain note -->
       <g>
-        <rect x="262" y="276" width="174" height="80" rx="8" fill="none" stroke="#A9B8C2"/>
-        <text x="272" y="296" font-size="11.5" font-weight="700">Checked in live runs</text>
-        <text x="272" y="313" font-size="11" fill="#51636F">main sent one short ack, zero</text>
-        <text x="272" y="328" font-size="11" fill="#51636F">or one ACTION, then the result.</text>
-        <text x="272" y="344" font-size="11" fill="#51636F">One report for each plain run.</text>
+        <rect x="262" y="276" width="174" height="96" rx="8" fill="none" stroke="#A9B8C2"/>
+        <text x="270" y="296" font-size="11.5" font-weight="700">Checked in live runs</text>
+        <text x="270" y="313" font-size="10.5" fill="#51636F">main sent one acknowledgement,</text>
+        <text x="270" y="327" font-size="10.5" fill="#51636F">zero or one ACTION, then the</text>
+        <text x="270" y="341" font-size="10.5" fill="#51636F">result. One report for each</text>
+        <text x="270" y="355" font-size="10.5" fill="#51636F">plain run.</text>
       </g>
     </svg>
   </section>
@@ -375,7 +374,7 @@
 
   <!-- 6. TESTS -->
   <section class="panel">
-    <h2>Tests <small>cases 1, 2, 6, 7, 15 run again by script and pass. Case 14 verified live only. 9 cases checked manually before</small></h2>
+    <h2>Tests <small>cases 1, 2, 6, 7, 14, 15 run again by script and pass. 9 cases checked manually before</small></h2>
     <div class="tests">
       <div class="tt fix"><div class="n">1</div><div class="l">Happy path, 3 units</div></div>
       <div class="tt fix"><div class="n">2</div><div class="l">ACTION mid-run</div></div>
@@ -390,9 +389,9 @@
       <div class="tt man"><div class="n">11</div><div class="l">Long worker, 150 s</div></div>
       <div class="tt man"><div class="n">12</div><div class="l">Build spawns general</div></div>
       <div class="tt fix man"><div class="n">13</div><div class="l">Reload dedupe</div></div>
-      <div class="tt live"><div class="n">14</div><div class="l">Quick lookup</div></div>
+      <div class="tt"><div class="n">14</div><div class="l">Quick lookup</div></div>
       <div class="tt fix"><div class="n">15</div><div class="l">One voice</div></div>
-      <div class="tt sum"><div class="l">5 of 15 run again</div><div class="h">Cases 1, 2, 6, 7, 15 pass with the packaged scripts. Green: pass, no fix. Amber: failed first, then fixed (dashed edge: not yet run again). Grey: checked manually, no fix. Blue: case 14, verified live only.</div></div>
+      <div class="tt sum"><div class="l">6 of 15 run again</div><div class="h">Cases 1, 2, 6, 7, 14, 15 pass with the packaged scripts. Green: pass, no fix. Amber: failed first, then fixed (dashed edge: not yet run again). Grey: checked manually, no fix.</div></div>
     </div>
   </section>
 
