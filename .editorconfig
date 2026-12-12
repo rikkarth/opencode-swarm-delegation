@@ -1,0 +1,8 @@
+root = true
+
+# shfmt reads these keys. Check with: shfmt -d bin/pr-board bin/swarm-abort bin/swarm-reap
+[bin/{pr-board,swarm-abort,swarm-reap}]
+indent_style = space
+indent_size = 2
+shell_variant = bash
+switch_case_indent = true

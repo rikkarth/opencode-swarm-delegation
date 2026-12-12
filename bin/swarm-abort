@@ -15,16 +15,16 @@ usage() {
 dry=0 force=0 job="" sid=""
 while [ $# -gt 0 ]; do
   case "$1" in
-  --dry-run) dry=1 ;;
-  --force) force=1 ;;
-  --job)
-    shift
-    [ $# -gt 0 ] || usage
-    job="$1"
-    ;;
-  -h | --help) usage 0 ;;
-  -*) usage ;;
-  *) sid="$1" ;;
+    --dry-run) dry=1 ;;
+    --force) force=1 ;;
+    --job)
+      shift
+      [ $# -gt 0 ] || usage
+      job="$1"
+      ;;
+    -h | --help) usage 0 ;;
+    -*) usage ;;
+    *) sid="$1" ;;
   esac
   shift
 done

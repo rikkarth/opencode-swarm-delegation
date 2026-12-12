@@ -6,6 +6,6 @@
   "license": "MIT",
   "scripts": {
     "test": "bun test tests/unit",
-    "lint:sh": "shellcheck install.sh"
+    "lint:sh": "shellcheck install.sh tests/installer/*.sh tests/live/*.sh bin/pr-board bin/swarm-abort bin/swarm-reap && shfmt -d bin/pr-board bin/swarm-abort bin/swarm-reap"
   }
 }
