@@ -11,7 +11,7 @@ This suite has 15 end-to-end cases. They drive a real OpenCode with the swarm-de
 - OpenCode v2.4.5 (we did not test other versions).
 - `bash`, `python3`, `sqlite3` and `curl` on `PATH`.
 - Case 14 only: `gh` and `git` on `PATH`. `gh` must be logged in and have network access.
-- A swarm-delegation install in the config dir of the tests: `opencode.json` with `main` and `orchestrator`, the three plugins, and `swarm-delegation/models.json`. The scripts read the allowlist from `<config dir>/swarm-delegation/models.json`.
+- A swarm-delegation install in the config dir of the tests: `opencode.json` with `main` and `orchestrator`, the four plugins, and `swarm-delegation/models.json`. The scripts read the allowlist from `<config dir>/swarm-delegation/models.json`.
 - Access to the models in that allowlist. The tests do not name a provider. They check the workers against the allowlist.
 - Use a throwaway config dir, so that the tests do not change your real config:
 

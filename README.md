@@ -112,8 +112,9 @@ The installer does only these things:
 | What | Where |
 |---|---|
 | Adds `default_agent`, `experimental.subagent_depth: 2`, `agents.main`, `agents.orchestrator` | `<config dir>/opencode.json` (first, it makes a backup with a timestamp: `opencode.json.bak-swarm-delegation-*`) |
-| Copies three plugins | `<config dir>/plugins/` |
+| Copies four plugins | `<config dir>/plugins/` |
 | Writes the worker allowlist | `<config dir>/swarm-delegation/models.json` |
+| Writes the watchdog settings, if the file does not exist | `<config dir>/swarm-delegation/watchdog.json` |
 | Records the items that it added | `<config dir>/swarm-delegation/manifest.json` |
 
 Safety:
@@ -191,7 +192,7 @@ Trade-off: on models that are not Claude models, these two agents do not get the
 | `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist |
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
-| `plugins/swarm-watchdog.ts` | Writes a board of the running sessions and warns `main` about subagents that run for a long time without a sign of progress. The installer does not copy it yet |
+| `plugins/swarm-watchdog.ts` | Writes a board of the running sessions and warns `main` about subagents that run for a long time without a sign of progress. |
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |

@@ -40,6 +40,19 @@ assert d["watcher"] == {"ignore": ["x"]}
 assert "default_agent" not in d and "agents" not in d and "experimental" not in d, f"our keys left: {d}"
 PY
 [ ! -e "$c/swarm-delegation" ] || fail "manifest dir left behind"
+[ ! -e "$c/plugins" ] || fail "plugins left behind: $(ls -A "$c/plugins")"
+
+# --- swarm-watchdog: an edited watchdog.json survives a re-install and an uninstall
+c="$(fresh watchdog)"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+[ -f "$c/plugins/swarm-watchdog.ts" ] || fail "swarm-watchdog.ts not installed"
+printf '{"enabled": false}\n' > "$c/swarm-delegation/watchdog.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
+grep -q "Nothing to do" <<< "$out" || fail "an edited watchdog.json made the re-install change something"
+grep -qx '{"enabled": false}' "$c/swarm-delegation/watchdog.json" || fail "re-install replaced the edited watchdog.json"
+"$inst" --config-dir "$c" --uninstall > /dev/null
+grep -qx '{"enabled": false}' "$c/swarm-delegation/watchdog.json" || fail "uninstall removed the edited watchdog.json"
+[ ! -e "$c/plugins/swarm-watchdog.ts" ] || fail "uninstall left swarm-watchdog.ts"
 
 # --- finding 2/3: mode kept, symlink kept and its target updated
 c="$(fresh mode)"

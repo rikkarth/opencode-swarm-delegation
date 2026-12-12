@@ -2,7 +2,7 @@
 """Worker for install.sh: merge opencode-swarm-delegation into an OpenCode config dir.
 
 Subcommands (called by install.sh, not meant to be run by hand):
-  install    merge agents, copy plugins, write models.json, write the manifest
+  install    merge agents, copy plugins, write models.json and watchdog.json, write the manifest
   uninstall  remove what the manifest says was added, and only if it is unchanged
 
 Everything is plain JSON + stdlib. Nothing here reads secrets: only opencode.json keys named
@@ -22,10 +22,17 @@ import stat
 import sys
 import tempfile
 
-PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts"]
+PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts", "swarm-watchdog.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
 MANIFEST_DIR = "swarm-delegation"
-MANIFEST_FILES = {f"plugins/{name}" for name in PLUGINS} | {f"{MANIFEST_DIR}/models.json"}
+# The swarm-watchdog plugin writes this file with its defaults when it is missing. The installer
+# writes it first, so that the manifest owns it and uninstall removes it (if it is unchanged).
+# Keep WATCHDOG_DEFAULTS equal to DEFAULTS in plugins/swarm-watchdog.ts.
+WATCHDOG_DEFAULTS = {"enabled": True, "stall_min": 30, "tick_s": 60}
+MANIFEST_FILES = {f"plugins/{name}" for name in PLUGINS} | {
+    f"{MANIFEST_DIR}/models.json",
+    f"{MANIFEST_DIR}/watchdog.json",
+}
 MANIFEST_KEYS = {"default_agent", "experimental.subagent_depth"}
 PLACEHOLDER_PROVIDERS = {"provider-a", "provider-b"}  # the providers in config/models.example.json
 BACKUP_PREFIX = "opencode.json.bak-swarm-delegation-"
@@ -742,6 +749,8 @@ def cmd_install(args):
         data_bytes = open(os.path.join(src, "plugins", fname), "rb").read()
         file_ops.append((dest, data_bytes, "plugin"))
     file_ops.append((models_path, new_models_text.encode(), "models"))
+    watchdog_path = os.path.join(cfg, MANIFEST_DIR, "watchdog.json")
+    file_ops.append((watchdog_path, (json.dumps(WATCHDOG_DEFAULTS, indent=2) + "\n").encode(), "watchdog"))
 
     plan_files = []
     for dest, content, kind in file_ops:
@@ -756,6 +765,10 @@ def cmd_install(args):
                 plan_files.append((dest, content, "update"))
             elif kind == "models" and not (args.models or args.models_file):
                 plan_files.append((dest, cur, "same"))  # user-edited, no new input: leave it
+            elif kind == "watchdog":
+                # The user's own settings: never replace them. The manifest keeps its old digest, so
+                # uninstall leaves an edited file in place.
+                plan_files.append((dest, cur, "keep"))
             else:
                 conflicts.append(f"{dest} exists and is different (this installer did not install it, or somebody edited it after the install)")
                 plan_files.append((dest, content, "overwrite"))
@@ -788,7 +801,7 @@ def cmd_install(args):
         elif not confirm("Replace these items? (The installer keeps a backup with a timestamp.)", args):
             raise Refuse("Stopped: the install must replace existing config. To replace it, run again with --force.")
 
-    changes = config_changed or any(a != "same" for _, _, a in plan_files)
+    changes = config_changed or any(a not in ("same", "keep") for _, _, a in plan_files)
     if config_changed or conflicts:
         check_writable(cfg_path, args)
     if args.dry_run:
@@ -839,6 +852,8 @@ def cmd_install(args):
         files_rec = dict(prev_files)
         for dest, content, action in plan_files:
             rel = os.path.relpath(dest, cfg)
+            if action == "keep":
+                continue
             if action == "same":
                 if os.path.exists(dest) and rel in prev_files:
                     files_rec[rel] = sha(open(dest, "rb").read())
