@@ -12,6 +12,8 @@ Usage: swarm-status [--all] [--json] [<sessionID>]
 Prefers the board of the swarm-watchdog plugin when present and merges it with
 the server API; the API alone is enough. Board path: $SWARM_BOARD_PATH, else
 ${XDG_STATE_HOME:-~/.local/state}/swarm/board.json.
+
+Exit status 1 when the server cannot be read (opencode missing, server down).
 """
 import json
 import os
@@ -22,6 +24,8 @@ import time
 IDLE_FLAG_MIN = 10
 ELAPSED_FLAG_MIN = 30
 SHELL_MIN = 10
+API_TIMEOUT_S = 10
+WARNED = set()
 
 
 def board_path():
@@ -31,15 +35,42 @@ def board_path():
     return os.path.join(state, "swarm", "board.json")
 
 
-def api(path, **params):
+class ApiError(Exception):
+    pass
+
+
+def api(path, required=True, **params):
+    """GET path through `opencode api`. A failure raises ApiError when required, else warns once."""
     cmd = ["opencode", "api", "GET", path]
     for k, v in params.items():
         cmd += ["--param", f"{k}={v}"]
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=4)
-        return json.loads(out.stdout).get("data")
-    except Exception:
-        return None
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=API_TIMEOUT_S)
+        if out.returncode != 0:
+            reason = " ".join((out.stderr or out.stdout or "").split())[:200] or f"exit {out.returncode}"
+            raise ApiError(f"`opencode api GET {path}` failed: {reason}")
+        try:
+            return json.loads(out.stdout).get("data")
+        except (ValueError, AttributeError):
+            raise ApiError(f"`opencode api GET {path}` returned no JSON object")
+    except FileNotFoundError:
+        raise ApiError("the `opencode` command is not on PATH")
+    except subprocess.TimeoutExpired:
+        err = ApiError(f"`opencode api GET {path}` timed out after {API_TIMEOUT_S}s (is the server running? try `opencode service status`)")
+        if required:
+            raise err
+        return warn_once(err)
+    except ApiError as err:
+        if required:
+            raise
+        return warn_once(err)
+
+
+def warn_once(err):
+    if str(err) not in WARNED:
+        WARNED.add(str(err))
+        print(f"swarm-status: warning: {err}", file=sys.stderr)
+    return None
 
 
 def short(s):
@@ -72,7 +103,7 @@ def tool_args(inp):
 
 def last_activity(sid):
     """(lastTool, lastText, lastMsgMs) from newest messages."""
-    msgs = api(f"/api/session/{sid}/message", limit=6) or []
+    msgs = api(f"/api/session/{sid}/message", required=False, limit=6) or []
     tool = text = None
     last = None
     for m in msgs[:6]:
@@ -115,7 +146,14 @@ def load_board():
 
 
 def main():
-    args = sys.argv[1:]
+    try:
+        run(sys.argv[1:])
+    except ApiError as err:
+        print(f"swarm-status: cannot read the OpenCode server: {err}", file=sys.stderr)
+        sys.exit(1)
+
+
+def run(args):
     if any(a in ("-h", "--help") for a in args):
         print(__doc__)
         return
@@ -127,7 +165,7 @@ def main():
         return
     now = int(time.time() * 1000)
     active = api("/api/session/active") or {}
-    jobs = api("/api/experimental/job") or []
+    jobs = api("/api/experimental/job", required=False) or []
     sessions = {s["id"]: s for s in (api("/api/session", limit=50) or [])}
     board = load_board()
     running = set(active)
@@ -137,7 +175,7 @@ def main():
     if show_all:
         ids_show += [i for i, s in sessions.items() if s.get("parentID") is None and i not in running][:10]
     for sid in ids_show:
-        s = sessions.get(sid) or api(f"/api/session/{sid}") or {}
+        s = sessions.get(sid) or api(f"/api/session/{sid}", required=False) or {}
         b = board.get(sid, {})
         j = jobstart.get(sid, {})
         t = s.get("time") or {}
