@@ -9,8 +9,9 @@ Usage: swarm-status [--all] [--json] [<sessionID>]
   --json       machine-readable output
   <sessionID>  tail the last 10 messages / tool calls of one session
 
-Prefers ~/.local/state/swarm/board.json (watchdog plugin) when present and
-merges it with the server API; the API alone is enough.
+Prefers the board of the swarm-watchdog plugin when present and merges it with
+the server API; the API alone is enough. Board path: $SWARM_BOARD_PATH, else
+${XDG_STATE_HOME:-~/.local/state}/swarm/board.json.
 """
 import json
 import os
@@ -21,7 +22,13 @@ import time
 IDLE_FLAG_MIN = 10
 ELAPSED_FLAG_MIN = 30
 SHELL_MIN = 10
-BOARD = os.path.expanduser("~/.local/state/swarm/board.json")
+
+
+def board_path():
+    if os.environ.get("SWARM_BOARD_PATH"):
+        return os.environ["SWARM_BOARD_PATH"]
+    state = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(state, "swarm", "board.json")
 
 
 def api(path, **params):
@@ -100,7 +107,7 @@ def tail(sid):
 
 def load_board():
     try:
-        with open(BOARD) as f:
+        with open(board_path()) as f:
             b = json.load(f)
         return {s["id"]: s for s in b.get("sessions", []) if "id" in s}
     except Exception:

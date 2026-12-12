@@ -32,8 +32,8 @@
  * that starts with `PROGRESS:` or `ACTION:` (prefixes like "- " or "**" are ignored), when
  * an execution succeeds, and when an execution starts.
  *
- * Every `tick_s` seconds the plugin (1) writes the board atomically to
- * ~/.local/state/swarm/board.json (override: env SWARM_BOARD_PATH) with the sessions that run
+ * Every `tick_s` seconds the plugin (1) writes the board atomically to $SWARM_BOARD_PATH, else
+ * ${XDG_STATE_HOME:-~/.local/state}/swarm/board.json (the same rule as bin/swarm-status), with the sessions that run
  * now, plus their ancestors, and (2) sends warnings. A child session (one with a parentID)
  * that is running, with elapsed > stall_min and no signal for more than stall_min, gets one
  * `WATCHDOG:` synthetic message to its root session and one to its direct parent (when that
@@ -125,7 +125,7 @@ export const configPath = (env: NodeJS.ProcessEnv = process.env): string => {
   return join(dir, "swarm-delegation", "watchdog.json")
 }
 export const boardPath = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.SWARM_BOARD_PATH || join(homedir(), ".local", "state", "swarm", "board.json")
+  env.SWARM_BOARD_PATH || join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "swarm", "board.json")
 
 const positive = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : fallback)
 

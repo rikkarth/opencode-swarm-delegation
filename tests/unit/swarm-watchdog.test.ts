@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import SwarmWatchdog, {
   applyEvent,
+  boardPath,
   buildBoard,
   findStalls,
   hasSignal,
@@ -346,6 +347,12 @@ describe("swarm-watchdog tick", () => {
 })
 
 describe("swarm-watchdog config", () => {
+  test("board path: SWARM_BOARD_PATH, else XDG_STATE_HOME, else ~/.local/state", () => {
+    expect(boardPath({ SWARM_BOARD_PATH: "/x/b.json", XDG_STATE_HOME: "/s" })).toBe("/x/b.json")
+    expect(boardPath({ XDG_STATE_HOME: "/s" })).toBe("/s/swarm/board.json")
+    expect(boardPath({})).toBe(join(homedir(), ".local", "state", "swarm", "board.json"))
+  })
+
   test("missing file is created with the defaults", () => {
     const dir = tmp()
     const path = join(dir, "swarm-delegation", "watchdog.json")
