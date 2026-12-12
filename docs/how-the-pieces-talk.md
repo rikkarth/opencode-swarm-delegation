@@ -64,6 +64,16 @@ sequenceDiagram
 | `model-allowlist` | tool `execute.before` | Before each subagent tool call | Throws an error if the model or effort is not allowed, or if a required model is missing. Fails closed: a model that is not a string, a missing agent id, or a host without the hook API does not let a call through. The error lists the allowed refs. |
 | `orchestrator-quiet` | session `experimental.idle` | When an orchestrator session is about to go idle | Waits while its workers run. Sends new ACTION lines to `main` as a synthetic message, with the text XML-escaped. |
 | `subagent-cascade` | event `session.execution.interrupted` | When a user interrupt stops a session | Interrupts all descendants, recursively. |
+| `swarm-watchdog` | event stream and a timer | Every `tick_s` seconds (default 60) | Writes a board of the running sessions. A subagent can show no sign of progress for `stall_min` minutes (default 30). Then it sends one `WATCHDOG:` message to the root session and one to the parent. It never stops a session. |
+
+## Watchdog messages
+
+A `WATCHDOG:` message is a synthetic message, like a held ACTION. It names a subagent that runs for a long time with no `PROGRESS:` line, no `ACTION:` line and no result.
+
+- The orchestrator gets the message for its own workers. It asks a worker to run `swarm-status`. If the worker is stuck, a worker runs `swarm-abort`, and the orchestrator dispatches the unit again.
+- `main` gets the message as the root session. It runs `swarm-status` itself and writes no text. Only if it stops a stuck step does it tell you, in one line ("I stopped a stuck step and restarted it.").
+
+`swarm-status` and `swarm-abort` are optional commands in `bin/`. The installer does not copy them. Without them, the prompts skip these checks.
 
 ## What goes up
 

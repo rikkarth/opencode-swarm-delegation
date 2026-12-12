@@ -1,13 +1,37 @@
-# bin/
+# bin/ (tested on OpenCode 2.4.5)
 
-Read-mostly helper commands for a running swarm. Tested on OpenCode 2.4.5. Copy them to `~/.local/bin/`. They talk to the OpenCode background server through `opencode api` (it holds the credentials), so they need `opencode`, `jq`, `python3` and, for `pr-board`, `gh`.
+Optional helper commands for long-running work. Most of them only read. `swarm-abort` and `swarm-reap --kill --yes` stop things.
+
+## Install
+
+The installer does not copy these commands. It writes only in the OpenCode config dir. Copy them yourself to a directory on your `PATH`:
+
+```sh
+install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap ~/.local/bin/
+```
+
+To remove them, delete the four files from that directory.
+
+## Requirements
+
+- `opencode`, with its background server running. The commands talk to the server through `opencode api`. That command holds the credentials, so the commands never see a password.
+- `python3` for `swarm-status`.
+- `jq` for `swarm-abort` and `pr-board`.
+- `gh`, logged in, for `pr-board`.
+- Linux for `swarm-reap`. It needs the GNU/procps `ps` (the `etimes` field).
+
+## Commands
 
 | Command | What it does |
 |---|---|
-| `swarm-status [--all] [--json] [<sessionID>]` | Running sessions: state, elapsed, idle time, last tool, last text. `!` marks idle over 10 min or elapsed over 30 min, and shell jobs older than 10 min. With an id: the last 10 messages and tool calls. Uses the board of the swarm-watchdog plugin first, if it exists: `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. If it cannot read the server, it prints the reason and exits 1. |
-| `swarm-abort [--dry-run] [--force] <sessionID>` | `POST /api/session/{id}/interrupt`. Stops the session and its subagents. Refuses `$OPENCODE_SESSION_ID` and `main` sessions without `--force`. |
-| `swarm-abort [--dry-run] --job <jobID>` | `POST /api/experimental/job/{id}/cancel`. |
-| `pr-board [owner/repo]` | Open PRs (mergeable, CI pass/fail/wait, review, age) and runs in progress. Without an argument, it uses the GitHub repo of the current directory (`gh repo view`). |
-| `swarm-reap [--kill --yes] [--min N]` | Lists your waiter processes (`gh pr checks --watch`, `gh run watch`, `sleep N`, `until` loops) older than N minutes (default 30). `--kill` alone prints the PIDs and stops nothing. `--kill --yes` stops them. Linux only: it needs the GNU/procps `ps` (`etimes`). |
+| `swarm-status [--all] [--json] [<sessionID>]` | Shows the running sessions: state, elapsed time, idle time, last tool and last text. `!` marks a session that is idle for more than 10 min or that runs for more than 30 min. It also marks shell jobs older than 10 min. With a session ID, it shows the last 10 messages and tool calls. |
+| `swarm-abort [--dry-run] [--force] <sessionID>` | Sends `POST /api/session/{id}/interrupt`. Destructive: it stops the session and all of its subagents. Without `--force`, it refuses the session in `$OPENCODE_SESSION_ID` and any `main` session. |
+| `swarm-abort [--dry-run] --job <jobID>` | Sends `POST /api/experimental/job/{id}/cancel`. |
+| `pr-board [owner/repo]` | Shows the open PRs (mergeable, CI pass/fail/wait, review, age) and the workflow runs in progress. Without an argument, it uses the GitHub repo of the current directory (`gh repo view`). |
+| `swarm-reap [--kill --yes] [--min N]` | Lists your waiter processes that are older than N minutes (default 30): `gh pr checks --watch`, `gh run watch`, `sleep N` and `until` loops. `--kill` alone prints the PIDs and stops nothing. `--kill --yes` stops them. |
 
-Checked on OpenCode 2.4.5. Endpoints: `/api/session/active`, `/api/session`, `/api/session/{id}/message`, `/api/experimental/job`.
+## Notes
+
+- `swarm-status` reads the board of the `swarm-watchdog` plugin first, if the board exists. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. Without the board, the server API is enough.
+- If `swarm-status` cannot read the server, it prints the reason and exits with status 1. It does not print "no running sessions" in that case.
+- Endpoints that the commands use: `/api/session/active`, `/api/session`, `/api/session/{id}`, `/api/session/{id}/message`, `/api/experimental/job`.

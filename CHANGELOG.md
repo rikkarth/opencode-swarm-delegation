@@ -27,16 +27,30 @@
 - **Live tests, progress check.** "still waiting on" and "still waiting for" now match only when a job word follows (job, worker, summary, result, report, task, check, run, one). "still waiting on the keys" and "still waiting for ACME_MAPS_KEY" are a correct final result, so they no longer match.
 - **Documentation.** `README.md`, `docs/how-the-pieces-talk.md`, `docs/one-pager.html` and `tests/live/README.md` state these rules and the correct test counts. The known limits also list three prompt-only rules. They are the tool limit of the orchestrator, the wording for a failed or unverified result, and the rule on tool errors. Long sentences are split.
 - **Service routing.** The `main` and `orchestrator` prompts have a new `SERVICES:` rule. The task states the goal, not the tool, unless the user named the tool. For a named product or URL, the worker checks its MCP, skill or CLI before any browser. If it finds no tool, or gets a 401, the orchestrator sends an `ACTION:` line. The orchestrator does not switch to the browser. Nothing enforces this rule.
-- **Long-running work.** The orchestrator prompt has a new section, "Long-running work". Each worker brief must include a time budget, `PROGRESS:` lines, `timeout` on every wait, and no `pgrep -f` or `pkill -f` to wait or stop. Background processes are tracked by PID. Units over 15 minutes are split. CI waits go to a cheap worker. Only the landing step runs one PR at a time.
-- **Watchdog lines.** The orchestrator handles a `WATCHDOG:` line. It checks the worker with `swarm-status`, aborts a stuck worker with `swarm-abort`, and dispatches the unit again with a smaller scope.
-- **Status in `main`.** `main` runs `swarm-status` and `pr-board` itself when you ask for status. It answers in the first person and names no worker, agent or session ID.
-- **Watchdog in `main`.** A `WATCHDOG:` wakeup lets `main` make tool calls with no text. `main` checks the step with `swarm-status`. If the step is stuck, `main` stops it with `swarm-abort` and tells you in one line, for example "I stopped a stuck step and restarted it." If the step is only slow, `main` writes nothing. `swarm-abort` is destructive. `main` uses it only on the session that the wakeup names, and never with `--force`.
-- **Generic orchestrator text.** The "Long-running work" section names no model, no script and no file of one repo. CI waits go to the cheapest model in the allowlist. The landing step uses the landing script of the repo, if it has one.
-- **Watchdog plugin.** The new plugin `plugins/swarm-watchdog.ts` (OpenCode 2.4.5) follows the session events. Every `tick_s` seconds, it writes a board of the running sessions to `$SWARM_BOARD_PATH`, else to `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`.
-  A subagent can run for more than `stall_min` minutes with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends a `WATCHDOG:` message to its root and to its parent. It sends a maximum of one message per `stall_min` window and 6 per run. It never interrupts a session.
-  The config is `swarm-delegation/watchdog.json` (`enabled`, `stall_min`, `tick_s`, `include_snippets`). The plugin creates it with defaults when it is missing.
-  The board and the messages contain snippets of the last tool arguments and the last text. The plugin masks obvious secrets first. `"include_snippets": false` keeps all snippets out.
-- **Installer.** The installer copies four plugins: it now also copies `swarm-watchdog.ts`. It writes `swarm-delegation/watchdog.json` with the defaults if the file does not exist. It never replaces an existing `watchdog.json`. The manifest lists both files. `--uninstall` removes them if they did not change.
+- **Long-running work.** The orchestrator prompt has a new section, "Long-running work". Each worker brief must include these rules:
+  - a time budget,
+  - a `PROGRESS:` line at least every 10 minutes,
+  - `timeout` on every command that can wait,
+  - no `pgrep -f` or `pkill -f` to wait or to stop.
+
+  A worker records each background process by PID and stops it before it reports. The orchestrator splits a unit that can take more than 15 minutes. CI waits go to a worker on the cheapest model in the allowlist. Only the landing step runs one PR at a time.
+- **Generic orchestrator text.** The new section names no model, no script and no file of one repo. The landing step uses the landing script of the repo, if the repo has one.
+- **Watchdog lines in the orchestrator.** The orchestrator handles a `WATCHDOG:` line. A worker checks the stuck worker with `swarm-status`. If it is stuck, a worker stops it with `swarm-abort`, and the orchestrator dispatches the unit again with a smaller scope.
+- **Status in `main`.** When you ask for status, `main` runs `swarm-status` and `pr-board` itself. It answers in the first person. It names no worker, no agent and no session ID.
+- **Watchdog lines in `main`.** A `WATCHDOG:` wakeup lets `main` make tool calls, but it still writes no text. `main` checks the step with `swarm-status`. If the step is stuck, `main` stops it with `swarm-abort`. Then it tells you in one line, for example "I stopped a stuck step and restarted it." If the step is only slow, `main` writes nothing.
+- **`swarm-abort` is destructive.** It stops a session and all of its subagents. `main` uses it only on the session that a `WATCHDOG:` wakeup names, and never with `--force`.
+- **Watchdog plugin.** The new plugin `plugins/swarm-watchdog.ts` follows the session events. It warns only. It never stops a session.
+  - Every `tick_s` seconds, it writes a board of the running sessions. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`.
+  - A subagent can run for more than `stall_min` minutes with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends a `WATCHDOG:` message to the root session and to the parent. It sends a maximum of one message per `stall_min` window, and 6 per run.
+  - The settings are in `swarm-delegation/watchdog.json`: `enabled`, `stall_min`, `tick_s` and `include_snippets`. If the file is missing, the plugin writes the defaults.
+  - Each call to the host has a time limit of 10 s. A call that hangs cannot stop the next tick.
+- **Snippets on the board.** The board and the `WATCHDOG:` messages contain snippets: the last tool arguments and the end of the last text. The plugin masks obvious secrets first. This masking is a best effort. `"include_snippets": false` keeps all snippets out.
+- **Installer.** The installer copies four plugins. It also writes `swarm-delegation/watchdog.json` with the defaults, if the file does not exist. It never replaces an existing `watchdog.json`. The manifest lists both files. `--uninstall` removes them if they did not change.
+- **Helper commands in `bin/`.** `swarm-status`, `swarm-abort`, `pr-board` and `swarm-reap` are new. The installer does not copy them. Copy them to a directory on your `PATH` yourself (see `bin/README.md`).
+  - `swarm-status` reads the board of the plugin and the server API. If it cannot read the server, it prints the reason and exits 1.
+  - `pr-board` uses the GitHub repo of the current directory when you give no repo.
+  - `swarm-reap --kill` only prints the PIDs. It stops them only with `--kill --yes`. `swarm-reap` runs only on Linux.
+- **Lint.** `npm run lint:sh` (or `bun run lint:sh`) runs `shellcheck` on all shell scripts and `shfmt -d` on the `bin/` scripts. `.editorconfig` holds the `shfmt` settings.
 
 ## 0.1.1 - 2026-12-10
 

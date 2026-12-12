@@ -76,6 +76,9 @@
   .card.q{border-left:4px solid var(--up)}
   .card.m{border-left:4px solid var(--down)}
   .card.c{border-left:4px solid var(--ink)}
+  .card.w{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:3px;border-left:4px solid var(--mute);padding:7px 12px}
+  .card.w .hook{margin:0}
+  .card.w p{flex:1 1 100%}
   .note{font-size:11px;color:var(--mute);margin-top:6px}
   .flow{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:6px;font-size:10.5px}
   .flow i{font-style:normal;font-family:var(--mono);padding:1px 7px;border-radius:999px;border:1px solid var(--up);color:#7A3D00;background:#FFF7EC}
@@ -401,25 +404,30 @@
 <div class="colB">
   <!-- 4. PLUGINS -->
   <section class="panel">
-    <h2>Three plugins <small>enforce what prompts cannot</small></h2>
+    <h2>Four plugins <small>enforce what prompts cannot</small></h2>
     <div class="plug">
       <div class="card m">
         <div class="f">model-allowlist.ts</div>
         <span class="hook">tool execute.before</span>
         <p>Makes a worker call fail if the model or effort is not allowed. The error lists the allowed refs. The orchestrator must set both on each call.</p>
-        <div class="note">A call from main to an orchestrator can omit the model.</div>
+        <div class="note">A call from main can omit the model.</div>
       </div>
       <div class="card q">
         <div class="f">orchestrator-quiet.ts</div>
         <span class="hook">session experimental.idle</span>
-        <p>Holds the orchestrator while its workers run (maximum quiet_max_wait_minutes, default 30). Thus, progress does not wake main. Sends each new ACTION to main immediately.</p>
-        <div class="flow"><i>main transcript</i><b>+</b><i>fixed synthetic ID</i><b>= one time, also after a reload or restart</b></div>
+        <p>Holds the orchestrator while its workers run (maximum quiet_max_wait_minutes, default 30), so progress does not wake main. Sends each new ACTION at once.</p>
+        <div class="note">One time per ACTION, also after a reload.</div>
       </div>
       <div class="card c">
         <div class="f">subagent-cascade.ts</div>
         <span class="hook">event session.execution.interrupted</span>
         <p>A user interrupt stops all descendants of the session, recursively. Then the plugin interrupts the session one more time, so that cancelled reports do not start it again.</p>
         <div class="note">Only for the reason "user".</div>
+      </div>
+      <div class="card w">
+        <div class="f">swarm-watchdog.ts</div>
+        <span class="hook">event stream + timer</span><span class="note" style="margin:0">Warns only. It never stops a session.</span>
+        <p>Writes a board of the running sessions. Sends one WATCHDOG message when a step shows no progress for 30 minutes.</p>
       </div>
     </div>
   </section>
@@ -433,7 +441,7 @@
       <dt>keys</dt>
       <dd>default_agent: main<br>agents.main, agents.orchestrator<br>experimental.subagent_depth: 2</dd>
       <dt>plugins</dt>
-      <dd>~/.config/opencode/plugins/<br>model-allowlist.ts, orchestrator-quiet.ts, subagent-cascade.ts</dd>
+      <dd>~/.config/opencode/plugins/<br>model-allowlist.ts, orchestrator-quiet.ts, subagent-cascade.ts, swarm-watchdog.ts</dd>
       <dt>models</dt>
       <dd>~/.config/opencode/swarm-delegation/models.json<br>your allowed models and efforts</dd>
     </dl>

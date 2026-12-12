@@ -130,6 +130,18 @@ Safety:
 - `--uninstall` removes only the items that the manifest lists, and only the items that did not change. If you edited a key or an agent after the install, `--uninstall` keeps it and tells you. If nobody edited `opencode.json` after the first install, `--uninstall` restores it byte for byte from the first backup. `--uninstall` keeps all backups (`*.bak-swarm-delegation-*`).
 - The installer does not read secrets. It does not change MCP config, providers or other plugins.
 
+### Helper commands
+
+The `bin/` dir has four optional commands: `swarm-status`, `swarm-abort`, `pr-board` and `swarm-reap`. The prompts of `main` and the orchestrator use them to check on long-running work. The installer does not copy them, because it writes only in the config dir.
+
+To install them, copy them to a directory on your `PATH`:
+
+```sh
+install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap ~/.local/bin/
+```
+
+If the commands are not installed, the prompts skip these checks. `swarm-abort` is destructive: it stops a session and all of its subagents. See [bin/README.md](bin/README.md).
+
 ## Use
 
 ```sh
@@ -192,7 +204,8 @@ Trade-off: on models that are not Claude models, these two agents do not get the
 | `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist |
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
-| `plugins/swarm-watchdog.ts` | Writes a board of the running sessions and warns `main` about subagents that run for a long time without a sign of progress. |
+| `plugins/swarm-watchdog.ts` | Writes a board of the running sessions. Warns `main` and the parent when a subagent runs for a long time with no sign of progress. It never stops a session |
+| `bin/` | Optional helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`. The installer does not copy them (see [Helper commands](#helper-commands)) |
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
@@ -210,19 +223,25 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 - **Hold on the orchestrator.** Each report wakes the parent. `core/src/session/runner/llm.ts:200` runs the `experimental.idle` hook immediately before a session goes idle. `orchestrator-quiet` waits in this hook while workers run. Thus, progress lines do not wake `main`.
 - **Interrupts.** A user interrupt stops only the session that it names. `subagent-cascade` finds all the descendants and stops them too. In core, an interrupt of an idle session does nothing (`core/src/session/execution.ts:112-118`). Thus, nothing occurs for an idle `main`.
 
-### The three plugins
+### The four plugins
 
 | Plugin | Hook | Job |
 |---|---|---|
 | `model-allowlist.ts` | tool `execute.before` | Reject worker calls that use a model or effort that is not allowed. |
 | `orchestrator-quiet.ts` | session `experimental.idle` | Hold progress while workers run. Send each new ACTION to `main` one time. |
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
+| `swarm-watchdog.ts` | event stream and a timer | Write a board of the running sessions. Warn about a subagent with no sign of progress. Never stop a session. |
 
 `orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 30, set in `models.json`). At the timeout, it logs a warning and lets the session go idle. In the message to `main`, the plugin XML-escapes the ACTION text (`&`, `<`, `>`).
 
-`swarm-watchdog` is a fourth plugin that never interrupts a session. Every `tick_s` seconds (default 60) it writes the running sessions to a board file: `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. If a subagent runs for more than `stall_min` minutes (default 30) and has not written a `PROGRESS:` or `ACTION:` line or a result for that time, it sends one `WATCHDOG:` message to the session's root and one to its direct parent, then at most one more for each further `stall_min` window. It reads `swarm-delegation/watchdog.json` on each tick (`{"enabled": true, "stall_min": 30, "tick_s": 60, "include_snippets": true}`, and `"enabled": false` turns it off).
+`swarm-watchdog` warns only. It never stops a session.
 
-Privacy: the board and the `WATCHDOG:` messages contain snippets: the last tool arguments of a session (for example a shell command, 80 characters) and the end of its last text (120 characters). The plugin masks obvious secrets first (Bearer tokens, `key=value` pairs with a secret-like key, known token prefixes, URL passwords). This masking is a best effort. To keep all snippets out, set `"include_snippets": false`. The board file is private to your user (mode 0600).
+- Every `tick_s` seconds (default 60), it writes the running sessions to a board file. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. The file is private to your user (mode 0600).
+- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window.
+- It reads `swarm-delegation/watchdog.json` on each tick: `{"enabled": true, "stall_min": 30, "tick_s": 60, "include_snippets": true}`. To stop the plugin, set `"enabled": false`.
+- Each call to the host has a time limit of 10 s. A call that hangs cannot stop the next tick.
+
+Privacy: the board and the `WATCHDOG:` messages contain snippets. One snippet is the last tool arguments of a session, for example a shell command (80 characters). The other is the end of its last text (120 characters). The plugin masks obvious secrets first: Bearer tokens, `key=value` pairs with a secret-like key, known token prefixes and URL passwords. This masking is a best effort. To keep all snippets out, set `"include_snippets": false`.
 
 `subagent-cascade` keeps only the children whose `parentID` matches the session that it examines. After it interrupts the descendants, it waits a maximum of 2 s for their cancelled reports. Then it interrupts the orchestrator again, but only if these two conditions are true:
 
