@@ -34,7 +34,8 @@
 - **Generic orchestrator text.** The "Long-running work" section names no model, no script and no file of one repo. CI waits go to the cheapest model in the allowlist. The landing step uses the landing script of the repo, if it has one.
 - **Watchdog plugin.** The new plugin `plugins/swarm-watchdog.ts` (OpenCode 2.4.5) follows the session events. Every `tick_s` seconds, it writes a board of the running sessions to `$SWARM_BOARD_PATH`, else to `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`.
   A subagent can run for more than `stall_min` minutes with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends a `WATCHDOG:` message to its root and to its parent. It sends a maximum of one message per `stall_min` window and 6 per run. It never interrupts a session.
-  The config is `swarm-delegation/watchdog.json` (`enabled`, `stall_min`, `tick_s`). The plugin creates it with defaults when it is missing.
+  The config is `swarm-delegation/watchdog.json` (`enabled`, `stall_min`, `tick_s`, `include_snippets`). The plugin creates it with defaults when it is missing.
+  The board and the messages contain snippets of the last tool arguments and the last text. The plugin masks obvious secrets first. `"include_snippets": false` keeps all snippets out.
 - **Installer.** The installer copies four plugins: it now also copies `swarm-watchdog.ts`. It writes `swarm-delegation/watchdog.json` with the defaults if the file does not exist. It never replaces an existing `watchdog.json`. The manifest lists both files. `--uninstall` removes them if they did not change.
 
 ## 0.1.1 - 2026-12-10

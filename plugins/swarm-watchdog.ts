@@ -46,8 +46,9 @@
  *
  * Config, read on every tick: $OPENCODE_CONFIG_DIR/swarm-delegation/watchdog.json
  * (default ~/.config/opencode/swarm-delegation/watchdog.json), created with the defaults when
- * missing:  { "enabled": true, "stall_min": 30, "tick_s": 60 }
+ * missing:  { "enabled": true, "stall_min": 30, "tick_s": 60, "include_snippets": true }
  * `enabled: false` is the kill switch (no board, no warnings). Invalid JSON means defaults.
+ * `include_snippets: false` keeps the tool arguments and the text out of the board and the warnings.
  * orchestrator-quiet reads `quiet_max_wait_minutes` from the same file.
  *
  * Reload: a plugin file edit loads a new module instance. The state lives on globalThis
@@ -56,7 +57,10 @@
  * plugin unloads; the loop then clears its timer.
  *
  * Privacy: the board and the warnings carry the last tool arguments (80 chars) and the last
- * text (120 chars). The board file and its directory are private (0600, 0700).
+ * text (120 chars), unless `include_snippets` is false. Before it keeps a snippet, the plugin
+ * masks obvious secrets (`redact`: Bearer tokens, key=value pairs with a secret-like key, and
+ * well-known token prefixes). This is a best effort, not a guarantee. The board file and its
+ * directory are private (0600, 0700).
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
@@ -80,7 +84,7 @@ const TYPES = [
   "session.text.ended",
 ]
 
-export const DEFAULTS = { enabled: true, stall_min: 30, tick_s: 60 }
+export const DEFAULTS = { enabled: true, stall_min: 30, tick_s: 60, include_snippets: true }
 export type Config = typeof DEFAULTS
 
 const MAX_WARNINGS = 6
@@ -152,6 +156,7 @@ export const readConfig = (path = configPath()): Config => {
       enabled: raw.enabled !== false,
       stall_min: positive(raw.stall_min, DEFAULTS.stall_min),
       tick_s: positive(raw.tick_s, DEFAULTS.tick_s),
+      include_snippets: raw.include_snippets !== false,
     }
   } catch {
     return { ...DEFAULTS }
@@ -163,6 +168,19 @@ export const readConfig = (path = configPath()): Config => {
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s)
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
+const MASK = "[redacted]"
+const SECRET_KEY = "[A-Za-z0-9_.-]*(?:api[_-]?key|apikey|token|secret|passw(?:or)?d|pwd|auth|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*"
+const REDACTIONS: [RegExp, string][] = [
+  [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${MASK}`],
+  [new RegExp(`(${SECRET_KEY}["']?\\s*[=:]\\s*["']?)(?!(?:Bearer|Basic|Token)\\b|\\[redacted\\])[^\\s"'&,;]+`, "gi"), `$1${MASK}`],
+  [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/g, MASK],
+  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, MASK],
+  [/(:\/\/[^\s:/@]+:)[^\s@/]+@/g, `$1${MASK}@`],
+]
+
+/** Mask obvious secrets in a snippet: Bearer tokens, key=value with a secret-like key, known token prefixes, URL passwords. */
+export const redact = (s: string): string => REDACTIONS.reduce((acc, [re, to]) => acc.replace(re, to), s)
+
 /** True when a line of the text starts with PROGRESS: or ACTION: (list, quote and emphasis prefixes ignored). */
 export const hasSignal = (text: string): boolean =>
   text
@@ -172,9 +190,9 @@ export const hasSignal = (text: string): boolean =>
 
 const toolArgs = (input: any): string => {
   if (input === null || input === undefined) return ""
-  if (typeof input === "string") return clip(oneLine(input), 80)
+  if (typeof input === "string") return clip(redact(oneLine(input)), 80)
   const first = input.command ?? input.filePath ?? input.path ?? input.pattern ?? input.url ?? input.query
-  return clip(oneLine(typeof first === "string" ? first : JSON.stringify(input) ?? ""), 80)
+  return clip(redact(oneLine(typeof first === "string" ? first : JSON.stringify(input) ?? "")), 80)
 }
 
 const blank = (id: string, now: number): Sess => ({
@@ -260,7 +278,7 @@ export function applyEvent(st: State, event: any, fallbackNow = Date.now()): voi
       s.lastEventAt = now
       const text = typeof d.text === "string" ? d.text : ""
       if (text) {
-        s.lastText = clip(oneLine(text).slice(-120), 120)
+        s.lastText = clip(redact(oneLine(text)).slice(-120), 120)
         if (hasSignal(text)) s.lastSignalAt = now
       }
       break
@@ -300,7 +318,7 @@ export type BoardRow = {
 }
 
 /** Sessions that run now, plus every ancestor of those (so the tree reads from the top). */
-export function buildBoard(st: State, now: number): { updatedAt: number; sessions: BoardRow[] } {
+export function buildBoard(st: State, now: number, includeSnippets = true): { updatedAt: number; sessions: BoardRow[] } {
   const keep = new Set<string>()
   for (const s of st.sessions.values()) if (s.executing) for (const c of chainOf(st, s.id)) keep.add(c.id)
   const sessions = [...keep]
@@ -315,8 +333,8 @@ export function buildBoard(st: State, now: number): { updatedAt: number; session
       lastEventAt: s.lastEventAt,
       lastSignalAt: s.lastSignalAt,
       lastTool: s.lastTool ?? null,
-      lastToolArgs: s.lastToolArgs,
-      lastText: s.lastText,
+      lastToolArgs: includeSnippets ? s.lastToolArgs : "",
+      lastText: includeSnippets ? s.lastText : "",
       state: s.executing ? ("running" as const) : ("idle" as const),
     }))
   return { updatedAt: now, sessions }
@@ -368,9 +386,10 @@ const idPart = (id: string) => id.replace(/[^A-Za-z0-9]/g, "")
 export const stallID = (childID: string, bucket: number, target: "parent" | "root" = "parent") =>
   `msg_wd_${idPart(childID)}_${bucket}${target === "root" ? "_root" : ""}`
 
-export const stallText = (x: Stall): string => {
+export const stallText = (x: Stall, includeSnippets = true): string => {
   const c = x.child
-  const tool = c.lastTool ? `${c.lastTool}${c.lastToolArgs ? " " + c.lastToolArgs : ""}` : "none"
+  const args = includeSnippets ? c.lastToolArgs : ""
+  const tool = c.lastTool ? `${c.lastTool}${args ? " " + args : ""}` : "none"
   const body =
     `WATCHDOG: ${c.agent ?? "agent"} ${c.id} running ${x.elapsedMin} min, no PROGRESS/ACTION/result for ${x.silentMin} min, ` +
     `idle ${x.idleMin} min, last tool ${tool}. Run swarm-status ${c.id}.`
@@ -461,13 +480,13 @@ export async function tick(ctx: any, st: State, opts: { now?: number; cfgPath?: 
   await resolve(ctx, st, now)
   const board = opts.board ?? boardPath()
   try {
-    writeBoard(board, buildBoard(st, now))
+    writeBoard(board, buildBoard(st, now, cfg.include_snippets))
   } catch (e) {
     console.warn(`[${SOURCE}] cannot write ${board}: ${(e as Error).message}`)
   }
   let sent = 0
   for (const x of findStalls(st, cfg, now)) {
-    const text = stallText(x)
+    const text = stallText(x, cfg.include_snippets)
     const targets = [{ to: x.parent, id: stallID(x.child.id, x.bucket) }]
     if (x.root.id !== x.parent.id) targets.push({ to: x.root, id: stallID(x.child.id, x.bucket, "root") })
     const results = await Promise.all(

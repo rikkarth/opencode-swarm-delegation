@@ -3,8 +3,10 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFile
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import SwarmWatchdog, {
+  DEFAULTS,
   applyEvent,
   boardPath,
+  redact,
   buildBoard,
   findStalls,
   hasSignal,
@@ -19,7 +21,7 @@ import SwarmWatchdog, {
 const MIN = 60_000
 const T0 = 1_800_000_000_000
 const tmp = () => mkdtempSync(join(tmpdir(), "oct-wd-"))
-const cfg = { enabled: true, stall_min: 30, tick_s: 60 }
+const cfg = { enabled: true, stall_min: 30, tick_s: 60, include_snippets: true }
 
 // Event builders with the payload shapes of v2.4.5 (see the comment at the top of the plugin).
 const ev = (type: string, data: any, at: number) => ({ id: "evt_x", created: at, type, data })
@@ -356,20 +358,20 @@ describe("swarm-watchdog config", () => {
   test("missing file is created with the defaults", () => {
     const dir = tmp()
     const path = join(dir, "swarm-delegation", "watchdog.json")
-    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60, include_snippets: true })
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ enabled: true, stall_min: 30, tick_s: 60, include_snippets: true })
   })
 
   test("invalid JSON and bad values fall back to the defaults, without rewriting the file", () => {
     const dir = tmp()
     const path = join(dir, "w.json")
     writeFileSync(path, "{ nope")
-    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60, include_snippets: true })
     expect(readFileSync(path, "utf8")).toBe("{ nope")
     writeFileSync(path, JSON.stringify({ stall_min: -1, tick_s: "x" }))
-    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60 })
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 30, tick_s: 60, include_snippets: true })
     writeFileSync(path, JSON.stringify({ stall_min: 10, tick_s: 5, quiet_max_wait_minutes: 20 }))
-    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 10, tick_s: 5 })
+    expect(readConfig(path)).toEqual({ enabled: true, stall_min: 10, tick_s: 5, include_snippets: true })
   })
 
   test("enabled:false is the kill switch: no board, no messages", async () => {
@@ -430,4 +432,58 @@ describe("swarm-watchdog plugin", () => {
       delete process.env.OPENCODE_CONFIG_DIR
     }
   })
+})
+
+describe("swarm-watchdog snippets", () => {
+  test("redact masks obvious secrets and keeps the rest", () => {
+    const r = (s: string) => redact(s)
+    expect(r("curl -H 'Authorization: Bearer abcdef0123456789xyz' https://x")).toBe("curl -H 'Authorization: Bearer [redacted]' https://x")
+    expect(r("API_KEY=sk-live-0123456789abcdef make run")).toBe("API_KEY=[redacted] make run")
+    expect(r('{"token": "s3cr3tvalue", "name": "ok"}')).toBe('{"token": "[redacted]", "name": "ok"}')
+    expect(r("export GITHUB_TOKEN=ghp_0123456789abcdefghijABCDEFGHIJ")).toBe("export GITHUB_TOKEN=[redacted]")
+    expect(r("push with ghp_0123456789abcdefghijABCDEFGHIJ now")).toBe("push with [redacted] now")
+    expect(r("git clone https://bob:hunter2pass@host/repo.git")).toBe("git clone https://bob:[redacted]@host/repo.git")
+    expect(r("password: hunter2")).toBe("password: [redacted]")
+    expect(r("bun test tests/unit --timeout 5000")).toBe("bun test tests/unit --timeout 5000")
+  })
+
+  test("tool args and text are redacted before they reach the state", () => {
+    const st = tree()
+    for (const e of tool("wrk", "shell", { command: "curl -H 'Authorization: Bearer abcdef0123456789xyz' x" }, T0 + MIN)) applyEvent(st, e)
+    applyEvent(st, text("wrk", "the key is API_KEY=abc123456789", T0 + MIN))
+    const w = st.sessions.get("wrk")!
+    expect(w.lastToolArgs).not.toContain("abcdef0123456789xyz")
+    expect(w.lastToolArgs).toContain("[redacted]")
+    expect(w.lastText).toBe("the key is API_KEY=[redacted]")
+  })
+
+  test("include_snippets:false keeps args and text out of the board and the warning", async () => {
+    const dir = tmp()
+    const path = join(dir, "w.json")
+    writeFileSync(path, JSON.stringify({ include_snippets: false }))
+    expect(readConfig(path).include_snippets).toBe(false)
+    const st = tree()
+    for (const e of tool("wrk", "shell", { command: "make deploy TARGET=prod" }, T0 + MIN)) applyEvent(st, e)
+    applyEvent(st, text("wrk", "deploying to prod", T0 + MIN))
+    const { ctx, sent } = fakeCtx()
+    const board = join(dir, "board.json")
+    const r = await tick(ctx, st, { now: T0 + 61 * MIN, cfgPath: path, board })
+    expect(r.sent).toBeGreaterThan(0)
+    const b = JSON.parse(readFileSync(board, "utf8"))
+    for (const row of b.sessions) {
+      expect(row.lastToolArgs).toBe("")
+      expect(row.lastText).toBe("")
+    }
+    for (const m of sent) expect(m.text).not.toContain("make deploy")
+    const mine = sent.filter((m) => m.metadata.watchdogChildID === "wrk")
+    expect(mine.length).toBeGreaterThan(0)
+    for (const m of mine) expect(m.text).toContain("last tool shell.")
+  })
+})
+
+test("the installer writes the same watchdog defaults as the plugin", () => {
+  const py = readFileSync(join(import.meta.dir, "../../lib/install.py"), "utf8")
+  const m = py.match(/^WATCHDOG_DEFAULTS = (\{.*\})$/m)
+  expect(m).not.toBeNull()
+  expect(JSON.parse(m![1].replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false"))).toEqual(DEFAULTS)
 })

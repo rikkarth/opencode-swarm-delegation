@@ -28,7 +28,7 @@ MANIFEST_DIR = "swarm-delegation"
 # The swarm-watchdog plugin writes this file with its defaults when it is missing. The installer
 # writes it first, so that the manifest owns it and uninstall removes it (if it is unchanged).
 # Keep WATCHDOG_DEFAULTS equal to DEFAULTS in plugins/swarm-watchdog.ts.
-WATCHDOG_DEFAULTS = {"enabled": True, "stall_min": 30, "tick_s": 60}
+WATCHDOG_DEFAULTS = {"enabled": True, "stall_min": 30, "tick_s": 60, "include_snippets": True}
 MANIFEST_FILES = {f"plugins/{name}" for name in PLUGINS} | {
     f"{MANIFEST_DIR}/models.json",
     f"{MANIFEST_DIR}/watchdog.json",
