@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # pr-board: open PRs and running workflow runs for a repo (read-only).
-#   pr-board [owner/repo]     default Maio-Labs/electric-dreams
+#   pr-board [owner/repo]     default: the GitHub repo of the current directory
 set -euo pipefail
 
-repo="${1:-Maio-Labs/electric-dreams}"
-case "$repo" in -h | --help)
-  sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'
-  exit 0
-  ;;
-esac
+usage() {
+  sed -n '2,3p' "$0" | sed 's/^# \{0,1\}//'
+  exit "${1:-2}"
+}
+
+case "${1:-}" in -h | --help) usage 0 ;; esac
+repo="${1:-}"
+if [ -z "$repo" ]; then
+  if ! repo="$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)" || [ -z "$repo" ]; then
+    echo "pr-board: no repo given, and the current directory is not a GitHub repo" >&2
+    usage
+  fi
+fi
 
 now="$(date +%s)"
 echo "== open PRs in ${repo}"
