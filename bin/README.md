@@ -8,6 +8,6 @@ Read-mostly helper commands for a running swarm. Tested on OpenCode 2.4.5. Copy 
 | `swarm-abort [--dry-run] [--force] <sessionID>` | `POST /api/session/{id}/interrupt`. Stops the session and its subagents. Refuses `$OPENCODE_SESSION_ID` and `main` sessions without `--force`. |
 | `swarm-abort [--dry-run] --job <jobID>` | `POST /api/experimental/job/{id}/cancel`. |
 | `pr-board [owner/repo]` | Open PRs (mergeable, CI pass/fail/wait, review, age) and runs in progress. Without an argument, it uses the GitHub repo of the current directory (`gh repo view`). |
-| `swarm-reap [--kill] [--min N]` | Lists waiter processes (`gh pr checks --watch`, `gh run watch`, `sleep N`, `until` loops) older than N minutes (default 30). Kills only with `--kill`. |
+| `swarm-reap [--kill --yes] [--min N]` | Lists your waiter processes (`gh pr checks --watch`, `gh run watch`, `sleep N`, `until` loops) older than N minutes (default 30). `--kill` alone prints the PIDs and stops nothing. `--kill --yes` stops them. Linux only: it needs the GNU/procps `ps` (`etimes`). |
 
 Checked on OpenCode 2.4.5. Endpoints: `/api/session/active`, `/api/session`, `/api/session/{id}/message`, `/api/experimental/job`.
