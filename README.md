@@ -237,7 +237,7 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 `swarm-watchdog` warns only. It never stops a session.
 
 - Every `tick_s` seconds (default 60), it writes the running sessions to a board file. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. The file is private to your user (mode 0600).
-- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window.
+- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window. The message names the agent of the stuck session. A stuck worker is handled by its orchestrator only. A stuck orchestrator is handled by `main` only.
 - It reads `swarm-delegation/watchdog.json` on each tick: `{"enabled": true, "stall_min": 30, "tick_s": 60, "include_snippets": true}`. To stop the plugin, set `"enabled": false`.
 - Each call to the host has a time limit of 10 s. A call that hangs cannot stop the next tick.
 
@@ -267,7 +267,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - The wording "failed" and "I could not verify X" is prompt-only, in `main` and in the orchestrator. The rule that `main` quotes no tool errors is also prompt-only.
 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
-- **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort` and to act on `WATCHDOG:` lines. Nothing enforces these rules. A model can ignore them.
+- **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort`. It also tells `main` to act on a `WATCHDOG:` line only when the stuck session is an orchestrator. If a worker is stuck, its orchestrator acts and `main` writes nothing. Nothing enforces these rules. A model can ignore them.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
 - **Codemode `agent()` and `llm()` skip the allowlist.** The plugin checks only the subagent tool. This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
 - **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.
