@@ -92,6 +92,8 @@ const MAX_TOOL_NAMES = 2000
 const MAX_RESOLVE_PER_TICK = 40
 const LIST_LIMIT = 200
 const FIRST_TICK_MS = 3000
+// Longest wait for one host call (session.list/get/synthetic). A hung call must not stall the ticks.
+const HOST_TIMEOUT_MS = 10_000
 
 export type Sess = {
   id: string
@@ -400,6 +402,20 @@ export const stallText = (x: Stall, includeSnippets = true): string => {
 
 const unwrap = (r: any) => r?.data ?? r
 
+/** Settle with the call's result, or with `undefined` after `ms` or on a rejection. Never throws. */
+export async function withTimeout<T>(call: () => Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>((r) => {
+    timer = setTimeout(() => r(undefined), ms)
+    ;(timer as any)?.unref?.()
+  })
+  try {
+    return await Promise.race([Promise.resolve().then(call).catch(() => undefined), late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Align the state with the session list of the server. A session that waits in a long tool call, or
  * for its workers, sends no events, so events alone would hide it. The list has `time.busy` (set when
@@ -438,8 +454,10 @@ export function reconcile(st: State, items: any[], now: number): void {
 }
 
 /** Look up agent, parentID and title of running sessions and their ancestors that are not resolved yet. */
-async function resolve(ctx: any, st: State, now: number): Promise<void> {
+async function resolve(ctx: any, st: State, now: number, hostMs: number): Promise<void> {
   let budget = MAX_RESOLVE_PER_TICK
+  // All lookups of one tick share one time limit, so slow calls cannot add up. The rest waits for the next tick.
+  const deadline = Date.now() + hostMs
   for (let pass = 0; pass < 8 && budget > 0; pass++) {
     const need = new Set<string>()
     for (const s of [...st.sessions.values()].filter((x) => x.executing)) {
@@ -454,8 +472,8 @@ async function resolve(ctx: any, st: State, now: number): Promise<void> {
     }
     if (need.size === 0) return
     for (const id of need) {
-      if (budget-- <= 0) return
-      const info = unwrap(await ctx.session.get({ sessionID: id }).catch(() => undefined))
+      if (budget-- <= 0 || Date.now() > deadline) return
+      const info = unwrap(await withTimeout(() => ctx.session.get({ sessionID: id }), hostMs))
       const s = st.sessions.get(id)
       if (!s || !info || typeof info !== "object") continue
       s.parentID = typeof info.parentID === "string" ? info.parentID : null
@@ -469,15 +487,20 @@ async function resolve(ctx: any, st: State, now: number): Promise<void> {
 export type TickResult = { enabled: boolean; sent: number; board?: string }
 
 /** One watchdog pass: config, resolve, board, warnings. Exported with an explicit `now` for tests. */
-export async function tick(ctx: any, st: State, opts: { now?: number; cfgPath?: string; board?: string } = {}): Promise<TickResult & { cfg: Config }> {
+export async function tick(
+  ctx: any,
+  st: State,
+  opts: { now?: number; cfgPath?: string; board?: string; hostTimeoutMs?: number } = {},
+): Promise<TickResult & { cfg: Config }> {
   const now = opts.now ?? Date.now()
+  const hostMs = opts.hostTimeoutMs ?? HOST_TIMEOUT_MS
   const cfg = readConfig(opts.cfgPath)
   if (!cfg.enabled) return { enabled: false, sent: 0, cfg }
   if (typeof ctx?.session?.list === "function") {
-    const list = unwrap(await ctx.session.list({ limit: LIST_LIMIT }).catch(() => undefined))
+    const list = unwrap(await withTimeout(() => ctx.session.list({ limit: LIST_LIMIT }), hostMs))
     if (Array.isArray(list)) reconcile(st, list, now)
   }
-  await resolve(ctx, st, now)
+  await resolve(ctx, st, now, hostMs)
   const board = opts.board ?? boardPath()
   try {
     writeBoard(board, buildBoard(st, now, cfg.include_snippets))
@@ -490,21 +513,23 @@ export async function tick(ctx: any, st: State, opts: { now?: number; cfgPath?: 
     const targets = [{ to: x.parent, id: stallID(x.child.id, x.bucket) }]
     if (x.root.id !== x.parent.id) targets.push({ to: x.root, id: stallID(x.child.id, x.bucket, "root") })
     const results = await Promise.all(
-      targets.map((t) =>
-        ctx.session
-          .synthetic({
-            id: t.id,
-            sessionID: t.to.id,
-            description: "Watchdog",
-            text,
-            metadata: { source: SOURCE, watchdogChildID: x.child.id, bucket: x.bucket },
-            delivery: "steer",
-          })
-          .then(
-            () => true,
-            () => false,
-          ),
-      ),
+      targets.map(async (t) => {
+        const ok = await withTimeout(
+          () =>
+            ctx.session
+              .synthetic({
+                id: t.id,
+                sessionID: t.to.id,
+                description: "Watchdog",
+                text,
+                metadata: { source: SOURCE, watchdogChildID: x.child.id, bucket: x.bucket },
+                delivery: "steer",
+              })
+              .then(() => true),
+          hostMs,
+        )
+        return ok === true
+      }),
     )
     sent += results.filter(Boolean).length
     // Retry next tick only if nothing went out. The ids make a repeat of a delivered one harmless.

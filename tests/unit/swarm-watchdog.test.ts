@@ -16,6 +16,7 @@ import SwarmWatchdog, {
   stallID,
   stallText,
   tick,
+  withTimeout,
 } from "../../plugins/swarm-watchdog"
 
 const MIN = 60_000
@@ -486,4 +487,38 @@ test("the installer writes the same watchdog defaults as the plugin", () => {
   const m = py.match(/^WATCHDOG_DEFAULTS = (\{.*\})$/m)
   expect(m).not.toBeNull()
   expect(JSON.parse(m![1].replace(/\bTrue\b/g, "true").replace(/\bFalse\b/g, "false"))).toEqual(DEFAULTS)
+})
+
+describe("swarm-watchdog host timeouts", () => {
+  test("withTimeout returns the result, or undefined on a rejection or after the limit", async () => {
+    expect(await withTimeout(async () => 7, 50)).toBe(7)
+    expect(await withTimeout(async () => Promise.reject(new Error("x")), 50)).toBeUndefined()
+    expect(await withTimeout(() => { throw new Error("sync") }, 50)).toBeUndefined()
+    const t0 = Date.now()
+    expect(await withTimeout(() => new Promise(() => {}), 30)).toBeUndefined()
+    expect(Date.now() - t0).toBeLessThan(1000)
+  })
+
+  test("a tick finishes when every host call hangs: board written, no warning counted", async () => {
+    const hang = () => new Promise(() => {})
+    const ctx = { session: { list: hang, get: hang, synthetic: hang } }
+    const st = makeState()
+    applyEvent(st, started("wrk", T0)) // parent unknown: resolve must call get
+    const dir = tmp()
+    const board = join(dir, "board.json")
+    const t0 = Date.now()
+    const r = await tick(ctx, st, { now: T0 + 90 * MIN, cfgPath: join(dir, "w.json"), board, hostTimeoutMs: 20 })
+    expect(Date.now() - t0).toBeLessThan(2000)
+    expect(r.sent).toBe(0)
+    expect(existsSync(board)).toBe(true)
+  })
+
+  test("a hung synthetic call counts as not sent, so the next tick tries again", async () => {
+    const st = tree()
+    const ctx = { session: { get: async () => ({}), synthetic: () => new Promise(() => {}) } }
+    const dir = tmp()
+    const r = await tick(ctx, st, { now: T0 + 61 * MIN, cfgPath: join(dir, "w.json"), board: join(dir, "b.json"), hostTimeoutMs: 20 })
+    expect(r.sent).toBe(0)
+    expect(st.sessions.get("wrk")!.warned).toBe(0)
+  })
 })
