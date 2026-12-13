@@ -116,6 +116,7 @@ The installer does only these things:
 | Writes the worker allowlist | `<config dir>/swarm-delegation/models.json` |
 | Writes the watchdog settings, if the file does not exist | `<config dir>/swarm-delegation/watchdog.json` |
 | Records the items that it added | `<config dir>/swarm-delegation/manifest.json` |
+| Reads your local rules, if the file exists. It never writes this file (see [Local rules](#local-rules-swarm-delegationoverlayjson)) | `<config dir>/swarm-delegation/overlay.json` |
 
 Safety:
 
@@ -194,6 +195,30 @@ The `<provider>/<model>` refs in this example are placeholders. Use refs from `o
 In OpenCode v2.4.5, the `system` string of an agent *replaces* the built-in base prompt (`packages/core/src/session/model-request.ts:119-120`: `agent.system ? agent.system : SessionSystemPrompt.make(...)`). No config field adds text to the base prompt. Thus, this repo does not include the base prompt of OpenCode. The `system` text of each agent has two parts. The first part is a short original harness preamble (Markdown output, `<system-update>`, `<background-result>`, parallel tool calls). The second part is the role text.
 
 Trade-off: on models that are not Claude models, these two agents do not get the model-specific base prompt and its tool guidance.
+
+### Local rules: `swarm-delegation/overlay.json`
+
+Use this optional file to add your own rules to the prompts of `main` and the orchestrator. Do not edit the `system` text in `opencode.json`: the next install sees that edit as a conflict.
+
+```json
+{
+  "_note": "Keys that start with _ are comments.",
+  "main": "Always reply in British English.",
+  "orchestrator": [
+    "Before a worker changes a repo, the worker runs the tests of that repo.",
+    "Use the cheapest model for a CI wait."
+  ]
+}
+```
+
+- The permitted keys are `main` and `orchestrator`. Both keys are optional.
+- A value is a string or a list of strings. The installer joins a list with one line break between the items.
+- The installer adds each text at the end of the `system` prompt of that agent, after a blank line and the heading `# Local rules`.
+- The text is not a template. The installer refuses `{{` in the text.
+- After you edit the file, run `./install.sh` again. The overlay shows in the `--dry-run` diff. A changed overlay updates the agents. It is not a conflict.
+- If you remove the file and run `./install.sh` again, the agents go back to the shipped prompts.
+- If the file is not valid JSON, or a key or a value is incorrect, the installer stops with an error. It writes nothing.
+- The installer never writes or removes `overlay.json`, also not with `--force`. The manifest does not list it. `--uninstall` keeps it and tells you.
 
 ### Files
 
@@ -287,7 +312,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 ```sh
 bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
-bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags
+bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
 tests/live/run-all.sh          # 15 live cases, real LLM calls (see below)
 ```
