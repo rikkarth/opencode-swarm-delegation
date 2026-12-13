@@ -128,6 +128,20 @@ grep -qi 'read-only\|not writable' <<< "$out" || fail "there is no read-only mes
 [ "$(mode_of "$c/opencode.json")" = 444 ] || fail "forced write changed the mode"
 grep -q default_agent "$c/opencode.json" || fail "--force did not write"
 
+# --- --force replaces a hand-edited agent, also when nothing else changed
+c="$(fresh force-agent)"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["agents"]["main"]["system"] = "edited by hand"; json.dump(d, open(p, "w"), indent=2)
+PY
+expect_fail "$inst" --config-dir "$c" --no-detect --models "$models" < /dev/null
+grep -q '"edited by hand"' "$c/opencode.json" || fail "the installer replaced an edited agent without --force"
+"$inst" --config-dir "$c" --no-detect --models "$models" --force > /dev/null
+! grep -q '"edited by hand"' "$c/opencode.json" || fail "--force did not replace the edited agent"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
+grep -q "Nothing to do" <<< "$out" || fail "a re-run after --force changed something"
+
 # --- finding 11: backups are never overwritten
 c="$(fresh backups)"
 printf '{\n  "a": 1\n}\n' > "$c/opencode.json"

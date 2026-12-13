@@ -801,7 +801,8 @@ def cmd_install(args):
         elif not confirm("Replace these items? (The installer keeps a backup with a timestamp.)", args):
             raise Refuse("Stopped: the install must replace existing config. To replace it, run again with --force.")
 
-    changes = config_changed or any(a not in ("same", "keep") for _, _, a in plan_files)
+    # An accepted conflict is a change: the apply step below replaces the conflicting keys.
+    changes = config_changed or bool(conflicts) or any(a not in ("same", "keep") for _, _, a in plan_files)
     if config_changed or conflicts:
         check_writable(cfg_path, args)
     if args.dry_run:
