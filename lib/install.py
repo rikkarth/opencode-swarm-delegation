@@ -7,6 +7,7 @@ Subcommands (called by install.sh, not meant to be run by hand):
 
 Everything is plain JSON + stdlib. Nothing here reads secrets: only opencode.json keys named
 default_agent, experimental.subagent_depth and agents.main/orchestrator are touched or compared.
+The optional swarm-delegation/overlay.json is read only: its text goes at the end of the agent prompts.
 """
 
 import argparse
@@ -34,6 +35,9 @@ MANIFEST_FILES = {f"plugins/{name}" for name in PLUGINS} | {
     f"{MANIFEST_DIR}/watchdog.json",
 }
 MANIFEST_KEYS = {"default_agent", "experimental.subagent_depth"}
+# The optional local overlay: the user's extra prompt text. The installer never writes or removes it.
+OVERLAY_FILE = "overlay.json"
+OVERLAY_HEADING = "# Local rules"
 PLACEHOLDER_PROVIDERS = {"provider-a", "provider-b"}  # the providers in config/models.example.json
 BACKUP_PREFIX = "opencode.json.bak-swarm-delegation-"
 SUMMARY = {"changed": 0}
@@ -460,9 +464,49 @@ def load_config(cfg_dir):
     return path, text, data
 
 
-def render_agents(fragment, doc, main_model, orch_model):
+def load_overlay(cfg_dir):
+    """The local overlay: extra prompt text per agent, from <cfg>/swarm-delegation/overlay.json.
+
+    Returns {agent: text} ({} when the file is missing). The file is the user's own: the installer
+    reads it, never writes or removes it, and the manifest does not list it. Keys that start with
+    "_" are comments. A value is a string or a list of strings (one line each)."""
+    path = os.path.join(cfg_dir, MANIFEST_DIR, OVERLAY_FILE)
+    if not os.path.exists(path):
+        return {}
+    try:
+        raw = json.loads(read_text(path))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise Refuse(f"{path} is not valid JSON ({exc}). Correct the file or remove it, then run again.")
+    shape = 'Use this shape: {"main": "text", "orchestrator": "text"}. A value can also be a list of lines.'
+    if not isinstance(raw, dict):
+        raise Refuse(f"{path}: the top level must be an object. {shape}")
+    out = {}
+    for key, value in raw.items():
+        if key.startswith("_"):
+            continue
+        if key not in OWNED_AGENTS:
+            raise Refuse(f'{path}: unknown key "{key}". The permitted keys are: {", ".join(OWNED_AGENTS)}. {shape}')
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            value = "\n".join(value)
+        if not isinstance(value, str):
+            raise Refuse(f'{path}: the value of "{key}" must be a string or a list of strings. {shape}')
+        if "{{" in value:
+            raise Refuse(f'{path}: the value of "{key}" contains "{{{{". The installer does not fill placeholders in the overlay.')
+        value = value.strip("\n")
+        if value.strip():
+            out[key] = value
+    return out
+
+
+def apply_overlay(system, text):
+    """`system` with the overlay text at the end, under OVERLAY_HEADING."""
+    return system.rstrip("\n") + f"\n\n{OVERLAY_HEADING}\n\n{text}\n"
+
+
+def render_agents(fragment, doc, main_model, orch_model, overlay=None):
     frag = copy.deepcopy(fragment)
     menu = menu_lines(doc)
+    overlay = overlay or {}
     for name, model in (("main", main_model), ("orchestrator", orch_model)):
         agent = frag["agents"][name]
         if model:
@@ -473,6 +517,8 @@ def render_agents(fragment, doc, main_model, orch_model):
             agent["system"] = agent["system"].replace("{{MODEL_MENU}}", menu)
             if "{{" in agent["system"]:
                 raise Refuse(f"The {name} prompt still contains a placeholder that has no value.")
+            if name in overlay:
+                agent["system"] = apply_overlay(agent["system"], overlay[name])
     return frag
 
 
@@ -675,7 +721,8 @@ def cmd_install(args):
             raise Refuse(f"{label} must have the format provider/model or provider/model#effort. You gave: {val}")
 
     check_model_refs(doc, main_model, orch_model, explicit, args.models_list, args.force)
-    rendered = render_agents(fragment, doc, main_model, orch_model)
+    overlay = load_overlay(cfg)
+    rendered = render_agents(fragment, doc, main_model, orch_model, overlay)
 
     # ---- plan the config merge
     new = copy.deepcopy(data)
@@ -778,6 +825,8 @@ def cmd_install(args):
     config_changed = new_text != (cfg_text or "") and new != data
     say(f"Config dir: {cfg}")
     say(f"Config file: {cfg_path}" + ("" if cfg_text is not None else " (will be created)"))
+    if overlay:
+        say(f"Local overlay: {os.path.join(cfg, MANIFEST_DIR, OVERLAY_FILE)} (adds \"{OVERLAY_HEADING}\" to: {', '.join(overlay)})")
     if config_changed or conflicts:
         if args.no_default_agent:
             say("\nNote: This sets experimental.subagent_depth to 2 for all projects. The installer does not change default_agent.")
@@ -993,6 +1042,9 @@ def cmd_uninstall(args):
         say("  (none)")
     for k in kept:
         say(f"  kept: {k}")
+    overlay_path = os.path.join(cfg, MANIFEST_DIR, OVERLAY_FILE)
+    if os.path.lexists(overlay_path):
+        say(f"  kept: {MANIFEST_DIR}/{OVERLAY_FILE} is your local overlay. The installer does not remove it.")
 
     if cfg_text is not None and not remove_cfg_file and new != data:
         check_writable(cfg_path, args)

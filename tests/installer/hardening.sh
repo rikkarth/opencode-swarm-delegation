@@ -237,4 +237,85 @@ grep -q 'placeholder' <<< "$out" || fail "the error does not explain the placeho
 expect_fail "$inst" --config-dir "$c" --no-detect --models 'provider-b/x#low' --force
 [ ! -e "$c/plugins" ] || fail "placeholder install wrote files"
 
+# --- local overlay: swarm-delegation/overlay.json adds text to the agent prompts
+# Count the lines in the system prompt of an agent that are exactly $3 (python, so that the
+# escaped newlines in the JSON string do not matter).
+count_lines() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json, sys
+p, agent, line = sys.argv[1:]
+print(json.load(open(p))["agents"][agent]["system"].splitlines().count(line))
+PY
+}
+expect_overlay() { # cfg-dir line: the line is in both agents, one time, under one heading
+  for agent in main orchestrator; do
+    [ "$(count_lines "$1/opencode.json" "$agent" "$2")" = 1 ] || fail "overlay line '$2' not one time in $agent"
+    [ "$(count_lines "$1/opencode.json" "$agent" '# Local rules')" = 1 ] || fail "not one '# Local rules' heading in $agent"
+  done
+}
+c="$(fresh overlay)"
+mkdir -p -- "$c/swarm-delegation"
+printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+printf '{"_note": "a comment", "main": "Overlay rule one.", "orchestrator": ["Overlay rule one.", "Overlay rule two."]}\n' > "$c/swarm-delegation/overlay.json"
+cp -- "$c/swarm-delegation/overlay.json" "$work/overlay-original.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" --dry-run)"
+grep -q 'Overlay rule one' <<< "$out" || fail "the dry-run diff does not show the overlay"
+grep -q 'Local overlay:' <<< "$out" || fail "the dry run does not name the overlay file"
+! grep -q default_agent "$c/opencode.json" || fail "dry run with an overlay wrote the config"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+expect_overlay "$c" "Overlay rule one."
+[ "$(count_lines "$c/opencode.json" orchestrator "Overlay rule two.")" = 1 ] || fail "the list value was not applied"
+[ "$(count_lines "$c/opencode.json" main "Overlay rule two.")" = 0 ] || fail "the orchestrator text went to main"
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))["agents"]["main"]["system"]
+assert s.endswith("\n\n# Local rules\n\nOverlay rule one.\n"), "the overlay is not at the end of the main prompt"
+PY
+! grep -q overlay.json "$c/swarm-delegation/manifest.json" || fail "the manifest lists overlay.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
+grep -q "Nothing to do" <<< "$out" || fail "a re-run with the same overlay changed something"
+expect_overlay "$c" "Overlay rule one."
+# --force after a hand edit of an agent: the installer replaces the agent and applies the overlay again.
+python3 - "$c/opencode.json" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); d["agents"]["main"]["system"] = "edited by hand"; json.dump(d, open(p, "w"), indent=2)
+PY
+"$inst" --config-dir "$c" --no-detect --models "$models" --force > /dev/null
+expect_overlay "$c" "Overlay rule one."
+cmp -s -- "$c/swarm-delegation/overlay.json" "$work/overlay-original.json" || fail "--force changed overlay.json"
+# A changed overlay is an upgrade of our own agents, not a conflict: no --force, no terminal.
+printf '{"main": "Overlay rule three.", "orchestrator": "Overlay rule three."}\n' > "$c/swarm-delegation/overlay.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" < /dev/null 2>&1)" || fail "a changed overlay was refused: $out"
+! grep -q 'Conflicts' <<< "$out" || fail "a changed overlay gave a conflict: $out"
+expect_overlay "$c" "Overlay rule three."
+[ "$(count_lines "$c/opencode.json" main "Overlay rule one.")" = 0 ] || fail "the old overlay text is still in main"
+cp -- "$c/swarm-delegation/overlay.json" "$work/overlay-original.json"
+out="$("$inst" --config-dir "$c" --uninstall)"
+grep -q 'overlay.json is your local overlay' <<< "$out" || fail "uninstall did not tell that it kept overlay.json: $out"
+cmp -s -- "$c/swarm-delegation/overlay.json" "$work/overlay-original.json" || fail "uninstall changed or removed overlay.json"
+! grep -q '"agents"' "$c/opencode.json" || fail "uninstall left the agents: $(cat "$c/opencode.json")"
+[ ! -e "$c/plugins" ] || fail "uninstall with an overlay left the plugins"
+[ "$(ls -A "$c/swarm-delegation")" = overlay.json ] || fail "uninstall left more than overlay.json: $(ls -A "$c/swarm-delegation")"
+# A removed overlay: the next install gives the agents without the heading.
+c="$(fresh overlay-removed)"
+mkdir -p -- "$c/swarm-delegation"
+printf '{"main": "Overlay rule one."}\n' > "$c/swarm-delegation/overlay.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+[ "$(count_lines "$c/opencode.json" orchestrator '# Local rules')" = 0 ] || fail "an agent without overlay text got the heading"
+rm -- "$c/swarm-delegation/overlay.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" < /dev/null 2>&1)" || fail "removing the overlay was refused: $out"
+[ "$(count_lines "$c/opencode.json" main '# Local rules')" = 0 ] || fail "the overlay stayed after its file was removed"
+# A bad overlay is refused, with a clear error, and nothing is written.
+for bad in '{"main": ' '["x"]' '{"main": 1}' '{"main": ["ok", 2]}' '{"worker": "x"}' '{"main": "{{MODEL_MENU}}"}'; do
+  c="$(fresh overlay-bad)"
+  mkdir -p -- "$c/swarm-delegation"
+  printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+  printf '%s\n' "$bad" > "$c/swarm-delegation/overlay.json"
+  expect_fail "$inst" --config-dir "$c" --no-detect --models "$models" --force
+  grep -q 'overlay.json' <<< "$out" || fail "the error for overlay $bad does not name the file: $out"
+  [ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation/manifest.json" ] || fail "a bad overlay ($bad) still wrote files"
+  [ "$(cat "$c/opencode.json")" = "$(printf '{\n  "a": 1\n}')" ] || fail "a bad overlay ($bad) changed the config"
+  [ "$(cat "$c/swarm-delegation/overlay.json")" = "$bad" ] || fail "the installer changed a bad overlay"
+done
+
 echo "installer hardening test: ok"

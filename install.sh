@@ -34,6 +34,13 @@ The installer checks the model refs that you give (--models, --models-file, --ma
 --orchestrator-model) against that list. It refuses unknown refs, unless you use --force.
 It always refuses the placeholder providers from config/models.example.json (provider-a, provider-b).
 On a terminal, the installer shows the diff and asks y/N before it writes. Without a terminal, it continues.
+
+Local overlay (optional): put your own rules in <config dir>/swarm-delegation/overlay.json:
+  {"main": "text", "orchestrator": "text"}
+A value can also be a list of lines. The installer adds each text at the end of the system prompt of
+that agent, under the heading "# Local rules". The overlay shows in the --dry-run diff. The installer
+never writes or removes overlay.json, also not with --force or --uninstall. After you edit the file,
+run install.sh again.
 USAGE
 }
 
