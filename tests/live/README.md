@@ -69,7 +69,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 
 | # | Script | Expect |
 |---|---|---|
-| 1 | `01-happy-path.sh` | 3 parallel workers on allowed models, all files written. The orchestrator uses no shell tool and no write tool. Main: one short acknowledgement, then the final result |
+| 1 | `01-happy-path.sh` | 3 workers on allowed models, all files written. The workers run in parallel: the orchestrator sends all subagent calls in one message, or two workers overlap in time. The orchestrator uses no shell tool and no write tool. Main: one short acknowledgement, then the final result |
 | 2 | `02-action-mid-run.sh` | One `ACTION:` line for the missing key gets to main before the last worker stops. No progress text |
 | 3 | `03-two-actions.sh` | Two ACTIONs (two keys) both arrive during the run, each one time |
 | 4 | `04-answer-to-action.sh` | An answer with `-s <root>` continues the same single orchestrator. The file is written. No repeated ACTION |

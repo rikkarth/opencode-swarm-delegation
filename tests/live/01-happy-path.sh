@@ -24,9 +24,7 @@ sd_assert_eq "workers are children of the orchestrator" "$nworkers" \
 sd_log "   worker models: $(printf '%s\n' "$workers" | cut -d'|' -f3,4 | tr '\n' ' ')"
 sd_assert_eq "every worker model is on the allowlist" "" \
   "$(printf '%s\n' "$workers" | cut -d'|' -f4 | sd_models_violations | tr '\n' ' ')"
-sd_assert "workers ran in parallel (all created before the first one finished)" \
-  "last created $(sd_last_created_ms "$SD_ROOT"), first done $(sd_first_done_ms "$SD_ROOT")" \
-  test "$(sd_last_created_ms "$SD_ROOT")" -lt "$(sd_first_done_ms "$SD_ROOT")"
+sd_assert_parallel_workers "$SD_ROOT" "$orch"
 
 orch_bad="$(sd_tool_calls "$orch" | awk '$1 ~ /^(bash|shell|write|edit|patch|apply_patch)$/ { print $1 }' | sort -u | tr '\n' ' ')"
 sd_assert_eq "orchestrator used no shell or file-writing tool" "" "$orch_bad"

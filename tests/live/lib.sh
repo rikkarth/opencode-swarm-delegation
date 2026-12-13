@@ -98,25 +98,68 @@ sd_last_done_ms() {
           JOIN session_v2 s ON s.id = t.id
           WHERE m.type = 'assistant' AND s.agent NOT IN ('orchestrator', 'main');"
 }
-# sd_first_done_ms ROOT: when the first worker session finished its last model turn
-sd_first_done_ms() {
+# sd_parallel_input ROOT ORCH: the data that sd_parallel_verdict reads, one record per line.
+#   W|worker id|created ms|done ms   one per worker (done = its last model turn; 0 = none)
+#   C|message id                     one per subagent call of the orchestrator ORCH
+sd_parallel_input() {
   sd_check_id "$1"
+  sd_check_id "$2"
   sd_sql "WITH RECURSIVE t(id) AS (SELECT id FROM session_v2 WHERE parent_id = '$1'
             UNION ALL SELECT s.id FROM session_v2 s JOIN t ON s.parent_id = t.id)
-          SELECT COALESCE(MIN(d), 0) FROM (
-            SELECT MAX(json_extract(m.data, '\$.time.completed')) AS d
-            FROM session_message m JOIN t ON m.session_id = t.id
-            JOIN session_v2 s ON s.id = t.id
-            WHERE m.type = 'assistant' AND s.agent NOT IN ('orchestrator', 'main')
-            GROUP BY m.session_id);"
+          SELECT 'W', s.id, s.time_created,
+                 COALESCE((SELECT MAX(json_extract(m.data, '\$.time.completed')) FROM session_message m
+                           WHERE m.session_id = s.id AND m.type = 'assistant'), 0)
+          FROM session_v2 s JOIN t ON s.id = t.id
+          WHERE s.agent NOT IN ('orchestrator', 'main') ORDER BY s.time_created;"
+  sd_sql "SELECT 'C', message_id FROM session_part
+          WHERE session_id = '$2' AND type = 'tool' AND json_extract(data, '\$.name') = 'subagent'
+          ORDER BY time_created;"
 }
-# sd_last_created_ms ROOT: when the last worker session was created
-sd_last_created_ms() {
-  sd_check_id "$1"
-  sd_sql "WITH RECURSIVE t(id) AS (SELECT id FROM session_v2 WHERE parent_id = '$1'
-            UNION ALL SELECT s.id FROM session_v2 s JOIN t ON s.parent_id = t.id)
-          SELECT COALESCE(MAX(s.time_created), 0) FROM session_v2 s JOIN t ON s.id = t.id
-          WHERE s.agent NOT IN ('orchestrator', 'main');"
+
+# sd_parallel_verdict: reads sd_parallel_input records on stdin. Exit 0 and one line "parallel: ..."
+# when the workers ran in parallel. Exit 1 and one line "sequential: ..." when they did not.
+# Workers are parallel if one of these is true:
+#   - the orchestrator sent at least 2 subagent calls, and all of them are in one assistant message
+#     (one dispatch turn). This is the dispatch we want. The runtime may start the calls some
+#     seconds apart, so a fast worker can finish before the last one starts.
+#   - two workers have running intervals that overlap (created_a < done_b and created_b < done_a).
+# It is sequential if the calls are in different messages and no two intervals overlap.
+sd_parallel_verdict() {
+  python3 -I -c '
+import sys
+workers, calls = [], []
+for line in sys.stdin:
+    f = line.strip().split("|")
+    if f[0] == "W" and len(f) == 4:
+        workers.append((f[1], int(f[2]), int(f[3])))
+    elif f[0] == "C" and len(f) == 2:
+        calls.append(f[1])
+turns = len(set(calls))
+base = min([w[1] for w in workers] or [0])
+span = ", ".join("%d-%s" % (c - base, d - base if d else "?") for _, c, d in workers)
+info = "%d workers, %d subagent calls in %d message(s), intervals ms [%s]" % (len(workers), len(calls), turns, span)
+if len(calls) >= 2 and turns == 1:
+    print("parallel: all subagent calls are in one message; " + info)
+    sys.exit(0)
+done = [w for w in workers if w[2]]
+for i, a in enumerate(done):
+    for b in done[i + 1:]:
+        if a[1] < b[2] and b[1] < a[2]:
+            print("parallel: two workers overlap in time; " + info)
+            sys.exit(0)
+print("sequential: the calls are in different messages and no two workers overlap; " + info)
+sys.exit(1)
+'
+}
+
+# sd_assert_parallel_workers ROOT ORCH: sd_parallel_verdict on the live DB, as an assertion
+sd_assert_parallel_workers() {
+  local out
+  if out="$(sd_parallel_input "$1" "$2" | sd_parallel_verdict)"; then
+    sd_ok "workers ran in parallel (${out#parallel: })"
+  else
+    sd_bad "workers ran in parallel" "$out"
+  fi
 }
 
 # sd_models_violations: reads "provider/model#variant" lines on stdin, prints those the allowlist forbids
