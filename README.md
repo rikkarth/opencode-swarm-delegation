@@ -329,7 +329,7 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
-| `tests/live/` | The live suite: 16 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 17 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -386,6 +386,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - The orchestrator dispatches first. It uses its own tools (read, grep, glob and one read-only `execute` get call) only after a worker reports. Nothing blocks its other `execute` calls.
   - The `SERVICES:` rule is prompt-only. It sends a worker to the MCP, skill or CLI of a named product before the browser.
   - The wording "failed" and "I could not verify X" is prompt-only, in `main` and in the orchestrator. The rule that `main` quotes no tool errors is also prompt-only.
+  - The rule "no offer instead of a read-only check" is prompt-only, in `main` and in the orchestrator (see the changelog). A model can still answer one part and offer the rest.
 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
 - **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort`. It also tells `main` to act on a `WATCHDOG:` line only when the stuck session is an orchestrator. If a worker is stuck, its orchestrator acts and `main` writes nothing. Nothing enforces these rules. A model can ignore them.
@@ -414,14 +415,14 @@ bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade, 
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
 bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay, auto-answer
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
-tests/live/run-all.sh          # 16 live cases, real LLM calls (see below)
+tests/live/run-all.sh          # 17 live cases, real LLM calls (see below)
 ```
 
 The live suite is in [tests/live](tests/live/README.md). It has one script for each case, a shared helper library, a runner, and a README with the requirements and the cost. It makes real LLM calls with `--auto` (approximately 1 to 4 minutes for each case). Thus, use a throwaway `OPENCODE_CONFIG_DIR`. The scripts refuse your real config, unless you set `SD_ALLOW_REAL_CONFIG=1`.
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 16 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 16 cases are 7 scripted (1, 2, 6, 7, 14, 15 and 16) and 9 manual.
+The table lists the 17 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 17 cases are 8 scripted (1, 2, 6, 7, 14, 15, 16 and 17) and 9 manual. Case 17 is new and we did not run it yet.
 
 | # | Case | Notes |
 |---|---|---|
@@ -441,6 +442,7 @@ The table lists the 16 cases. If a case failed during development, the note tell
 | 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Scripted run: pass |
 | 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
 | 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
+| 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Not yet run |
 
 ## Credits
 
