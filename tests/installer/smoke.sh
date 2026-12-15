@@ -26,6 +26,7 @@ assert d["watcher"] == {"ignore": ["x"]}, "existing key lost"
 assert d["default_agent"] == "main" and d["experimental"]["subagent_depth"] == 2
 assert d["agents"]["main"]["model"] == "p/strong#high"
 assert d["agents"]["orchestrator"]["model"] == "claude-agent/opus#xhigh", "the orchestrator default must be opus xhigh"
+assert 'set the `model` of the subagent tool to "claude-agent/opus#xhigh"' in d["agents"]["main"]["system"]
 assert "p/cheap (#low|high): simple" in d["agents"]["orchestrator"]["system"]
 assert "{{" not in d["agents"]["orchestrator"]["system"]
 PY
