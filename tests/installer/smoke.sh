@@ -25,7 +25,7 @@ d = json.load(open(sys.argv[1]))
 assert d["watcher"] == {"ignore": ["x"]}, "existing key lost"
 assert d["default_agent"] == "main" and d["experimental"]["subagent_depth"] == 2
 assert d["agents"]["main"]["model"] == "p/strong#high"
-assert "model" not in d["agents"]["orchestrator"], "orchestrator should inherit the default model"
+assert d["agents"]["orchestrator"]["model"] == "claude-agent/opus#xhigh", "the orchestrator default must be opus xhigh"
 assert "p/cheap (#low|high): simple" in d["agents"]["orchestrator"]["system"]
 assert "{{" not in d["agents"]["orchestrator"]["system"]
 PY

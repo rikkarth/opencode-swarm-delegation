@@ -211,7 +211,7 @@ fake="$work/fakebin"
 mkdir -p -- "$fake"
 cat > "$fake/opencode" <<'SH'
 #!/bin/sh
-if [ "$1" = "models" ]; then printf 'p/cheap\np/strong\nq/other\n'; exit 0; fi
+if [ "$1" = "models" ]; then printf 'p/cheap\np/strong\nq/other\nclaude-agent/opus\n'; exit 0; fi
 exit 1
 SH
 chmod +x "$fake/opencode"
@@ -229,7 +229,12 @@ rm -rf -- "$c"; mkdir -p -- "$c"
 expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low' --main-model p/nope#high
 grep -q 'p/nope' <<< "$out" || fail "unknown --main-model not named"
 expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low' --orchestrator-model z/none
-"$inst" --config-dir "$c" --models 'p/cheap#low' --main-model p/strong#high --orchestrator-model q/other > /dev/null
+"$inst" --config-dir "$c" --models 'p/cheap#low' --main-model p/strong#high --orchestrator-model claude-agent/opus#medium > /dev/null
+# the orchestrator lock: only the three pairs, also with --force; a listed model is not enough
+for bad in q/other claude-agent/opus#low claude-agent/opus claude-agent/haiku#low; do
+  expect_fail "$inst" --config-dir "$c" --models 'p/cheap#low' --orchestrator-model "$bad" --force
+  grep -q 'must be one of: claude-agent/sonnet#xhigh, claude-agent/opus#medium, claude-agent/opus#xhigh' <<< "$out" || fail "the lock error does not list the pairs: $out"
+done
 # placeholders from config/models.example.json are refused, with or without detection
 c="$(fresh placeholder)"
 expect_fail "$inst" --config-dir "$c" --no-detect --models-file "$ROOT/config/models.example.json"

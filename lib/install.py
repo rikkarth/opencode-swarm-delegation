@@ -177,6 +177,10 @@ HARD_STOP = [
         ),
     ],
 ]
+# The orchestrator lock: the only model+effort pairs the orchestrator agent may use. Keep equal to
+# ORCHESTRATOR_PAIRS and ORCHESTRATOR_DEFAULT in plugins/model-allowlist.ts (a unit test compares them).
+ORCHESTRATOR_PAIRS = ["claude-agent/sonnet#xhigh", "claude-agent/opus#medium", "claude-agent/opus#xhigh"]
+ORCHESTRATOR_DEFAULT = "claude-agent/opus#xhigh"
 PLACEHOLDER_PROVIDERS = {"provider-a", "provider-b"}  # the providers in config/models.example.json
 BACKUP_PREFIX = "opencode.json.bak-swarm-delegation-"
 SUMMARY = {"changed": 0}
@@ -443,6 +447,21 @@ def validate_models(doc, source):
     return doc
 
 
+def lock_orchestrator_model(given, installed):
+    """The orchestrator model to write: a given ref must be an allowed pair (no --force exception); else the
+    installed one when it is allowed; else ORCHESTRATOR_DEFAULT. Returns (model, note or None)."""
+    allowed = ", ".join(ORCHESTRATOR_PAIRS)
+    if given:
+        if given not in ORCHESTRATOR_PAIRS:
+            raise Refuse(f"--orchestrator-model must be one of: {allowed}. You gave: {given}")
+        return given, None
+    if installed in ORCHESTRATOR_PAIRS:
+        return installed, None
+    if installed:
+        return ORCHESTRATOR_DEFAULT, f"the orchestrator model {installed} is not an allowed pair ({allowed}). It becomes {ORCHESTRATOR_DEFAULT}."
+    return ORCHESTRATOR_DEFAULT, None
+
+
 def menu_lines(doc):
     lines = []
     for ref, entry in doc["models"].items():
@@ -570,9 +589,10 @@ def prompt_choose_models(listing_path):
             entry["use"] = use
         models[ref] = entry
     doc = {"models": models, "require_model_for": ["orchestrator"]}
-    tty.write("\nMain and orchestrator models: type a provider/model[#effort]. Leave empty to use your default model.\n")
+    tty.write("\nMain model: type a provider/model[#effort]. Leave empty to use your default model.\n")
     main = ask("Main model", "")
-    orch = ask("Orchestrator model", "")
+    tty.write(f"Orchestrator model: one of {', '.join(ORCHESTRATOR_PAIRS)}.\n")
+    orch = ask("Orchestrator model", ORCHESTRATOR_DEFAULT)
     return doc, main, orch
 
 
@@ -710,7 +730,13 @@ def render_agents(fragment, doc, main_model, orch_model, overlay=None):
         else:
             agent.pop("model", None)
         if isinstance(agent.get("system"), str):
-            agent["system"] = agent["system"].replace("{{MODEL_MENU}}", menu)
+            agent["system"] = (
+                agent["system"]
+                .replace("{{MODEL_MENU}}", menu)
+                .replace("{{ORCHESTRATOR_MODEL}}", orch_model or ORCHESTRATOR_DEFAULT)
+                .replace("{{ORCHESTRATOR_PAIRS}}", ", ".join(ORCHESTRATOR_PAIRS))
+                .replace("{{ORCHESTRATOR_DEFAULT}}", ORCHESTRATOR_DEFAULT)
+            )
             if "{{" in agent["system"]:
                 raise Refuse(f"The {name} prompt still contains a placeholder that has no value.")
             if name in overlay:
@@ -990,8 +1016,10 @@ def cmd_install(args):
     owned_prev = (prev.get("config") or {}).get("agents", {})
     if main_model is None:
         main_model = (current_agents.get("main") or {}).get("model", "") if "main" in owned_prev else ""
-    if orch_model is None:
-        orch_model = (current_agents.get("orchestrator") or {}).get("model", "") if "orchestrator" in owned_prev else ""
+    installed_orch = (current_agents.get("orchestrator") or {}).get("model", "") if "orchestrator" in owned_prev else ""
+    orch_model, orch_note = lock_orchestrator_model(orch_model, installed_orch)
+    if orch_note:
+        say(f"Note: {orch_note}")
     for label, val in (("--main-model", main_model), ("--orchestrator-model", orch_model)):
         if val and not re.fullmatch(r"[^/#\s]+/[^#\s]+(#[^#\s]+)?", val):
             raise Refuse(f"{label} must have the format provider/model or provider/model#effort. You gave: {val}")
@@ -1501,8 +1529,17 @@ def cmd_check(args):
     else:
         agents = data.get("agents") if isinstance(data.get("agents"), dict) else {}
         overlay = load_overlay(cfg)
+        orch_have = (agents.get("orchestrator") or {}).get("model", "")
+        if orch_have not in ORCHESTRATOR_PAIRS:
+            drift.append(
+                f"opencode.json: agents.orchestrator.model is {orch_have or '(not set)'!s}, not an allowed pair "
+                f"({', '.join(ORCHESTRATOR_PAIRS)}). ./install.sh sets {ORCHESTRATOR_DEFAULT}"
+            )
+        else:
+            notes.append(f"orchestrator lock: {orch_have} (allowed: {', '.join(ORCHESTRATOR_PAIRS)})")
         if doc is not None:
             models = {n: (agents.get(n) or {}).get("model", "") for n in OWNED_AGENTS}
+            models["orchestrator"] = lock_orchestrator_model(None, orch_have)[0]
             rendered = render_agents(fragment, doc, models["main"], models["orchestrator"], overlay)
             for name in OWNED_AGENTS:
                 have, want = agents.get(name), rendered["agents"][name]
