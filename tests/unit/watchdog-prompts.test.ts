@@ -7,13 +7,14 @@ const agents = JSON.parse(readFileSync(join(import.meta.dir, "../../config/agent
 const MIN = 60_000
 
 describe("WATCHDOG handling in the prompts: one handler per stuck session", () => {
-  test("main acts only when the stuck session is an orchestrator, and writes nothing for a worker", () => {
+  test("main acts only on an orchestrator or an explore worker it started, and writes nothing for a worker under an orchestrator", () => {
     const main: string = agents.main.system
     expect(main).toContain(
-      "Act on a WATCHDOG wakeup only when the stuck session is an orchestrator. If a worker is stuck, its orchestrator acts. Write nothing.",
+      "Act on a WATCHDOG wakeup only when the stuck session is an orchestrator, or an explore worker that you started yourself. If a worker under an orchestrator is stuck, its orchestrator acts. Write nothing.",
     )
     expect(main).toContain("The agent name of that session follows `WATCHDOG:`.")
-    expect(main).toContain("Run it only on an orchestrator session")
+    expect(main).toContain("Run it only on an orchestrator session, or an explore worker that you started,")
+    expect(main).toContain("For an explore worker, continue with what you have.")
   })
 
   test("the orchestrator handles its own stuck workers", () => {

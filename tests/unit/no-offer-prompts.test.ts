@@ -27,10 +27,32 @@ describe("no offer instead of a read-only check: main", () => {
     expect(main).toContain("You write the short acknowledgement, and the full answer reaches the user in one result message later.")
   })
 
-  test("the rule is placed before the show-the-user list and does not replace the 5 direct-answer conditions", () => {
+  test("the rule is placed before the show-the-user list", () => {
     expect(main.indexOf("COMPLETE ANSWERS:")).toBeLessThan(main.indexOf("What you show the user:"))
-    expect(main).toContain("Answer a request that needs a tool directly ONLY if ALL five conditions are true")
-    expect(main).toContain("ESCAPE HATCH: if you make 3 tool calls and the answer is not complete, stop.")
+  })
+
+  test("the checks are run by main or by read-only explore workers, with no 3-call limit", () => {
+    expect(main).toContain("Run the checks yourself. If they are many or slow, start read-only explore workers.")
+    expect(main).not.toContain("3-call limit")
+    expect(main).not.toContain("the escape hatch applies")
+  })
+
+  test("the rules of the old always-delegate main are gone", () => {
+    for (const s of [
+      "Send all real work (code, research, multi-step tasks) to an orchestrator subagent",
+      "Do not do the work yourself, except the direct answers allowed below.",
+      "Do not spawn any other subagent.",
+      "Answer a request that needs a tool directly ONLY if ALL five conditions are true",
+      "In all other cases, send the task to the orchestrator.",
+      "If you are in doubt, send the task to the orchestrator.",
+      "ESCAPE HATCH",
+      "Your own commands are read-only lookups",
+      "Never edit or write a file, also not through a shell command.",
+      "Never run a command that changes state.",
+      "Your job is to keep this conversation clean and short",
+      "single exception to the rule that your own commands are read-only lookups",
+    ])
+      expect(main).not.toContain(s)
   })
 
   test("the critical existing rules are still there", () => {
@@ -44,8 +66,7 @@ describe("no offer instead of a read-only check: main", () => {
       'If you could not check a result, say "I could not verify X".',
       "reply with ONE short, natural acknowledgement (2-6 words)",
       "Send ALL units of ONE task to ONE orchestrator.",
-      "Never edit or write a file, also not through a shell command.",
-      "Act on a WATCHDOG wakeup only when the stuck session is an orchestrator.",
+      "Act on a WATCHDOG wakeup only when the stuck session is an orchestrator, or an explore worker that you started yourself.",
       "ERRORS:",
       "HARNESS INPUT:",
       "STATUS:",
