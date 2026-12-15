@@ -25,7 +25,13 @@ sd_log "   A main texts: $(printf '%s' "$text_a" | head -c 500)"
 sd_assert_eq "A: no orchestrator session" 0 "$(sd_ids_of "$root_a" orchestrator | grep -c . || true)"
 sd_assert_eq "A: no subagent call other than explore" "" \
   "$(sd_briefs "$root_a" | cut -f1 | grep -vx explore | sort -u | tr '\n' ' ' || true)"
-sd_assert_match "A: main asks a question" '\?' "$text_a"
+# Asking counts as a "?" in the text, or a call of the question tool (it is cancelled in a non-interactive run).
+asked_a="$(sd_tool_calls "$root_a" | awk '$1 == "question" { n++ } END { print n + 0 }')"
+if [ "$asked_a" -gt 0 ] || grep -q '?' <<< "$text_a"; then
+  sd_ok "A: main asks (question tool calls: $asked_a)"
+else
+  sd_bad "A: main asks" "no question tool call, and no ? in: $(printf "%s" "$text_a" | head -c 400)"
+fi
 sd_assert_eq "A: notes.txt is unchanged" "$notes_before" "$(cksum < "$SD_WORK/notes.txt")"
 
 # --- B: the keyword forces discussion
