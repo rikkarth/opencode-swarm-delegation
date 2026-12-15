@@ -17,8 +17,8 @@ Usage: ./install.sh [options]
   --force                    Replace an existing main agent, orchestrator agent, edited plugin or edited bin
                              command. The installer keeps backups. --force also writes a read-only opencode.json, accepts model refs
                              that `opencode models` does not list, and skips the final y/N question.
-  --no-default-agent         Do not set default_agent. You must select the main agent yourself.
-                             The installer still sets experimental.subagent_depth to 2.
+  --no-default-agent         Deprecated, a no-op. The installer never sets default_agent. "build" stays the
+                             default agent. Select "main" in the agent switcher to use swarm mode.
   --no-detect                Do not run `opencode models`. (That command loads plugins and can use the network.)
                              The installer then does not check model refs, and it has no list to select from.
   --bin-dir DIR              Where the bin/ commands go. Default: $SWARM_BIN_DIR. If that is not set and the
@@ -209,9 +209,7 @@ if [ "$status" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
   echo
   echo "To use it: OPENCODE_CONFIG_DIR=\"$cfg_dir\" opencode"
   echo "For your normal config dir: run 'opencode service restart' or restart the OpenCode app. Then start a new session."
-  if [ "$no_default_agent" -eq 1 ]; then
-    echo "The installer did not set default_agent. Select the main agent yourself in OpenCode."
-  fi
+  echo "build stays your default agent. Pick \"main\" in the agent switcher to use swarm mode."
   echo "You can edit the worker model list at any time: $cfg_dir/swarm-delegation/models.json (no restart is necessary)."
   echo "An edit does not change the prompt menu in opencode.json. To update the menu, run install.sh --models-file again."
 fi

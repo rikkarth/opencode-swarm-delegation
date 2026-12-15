@@ -1,5 +1,4 @@
 {
-  "default_agent": "main",
   "experimental": {
     "subagent_depth": 2
   },

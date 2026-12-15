@@ -23,7 +23,8 @@ python3 - "$OPENCODE_CONFIG_DIR/opencode.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["watcher"] == {"ignore": ["x"]}, "existing key lost"
-assert d["default_agent"] == "main" and d["experimental"]["subagent_depth"] == 2
+assert "default_agent" not in d, "a fresh install must not write default_agent"
+assert d["experimental"]["subagent_depth"] == 2
 assert d["agents"]["main"]["model"] == "p/strong#high"
 assert "model" not in d["agents"]["orchestrator"], "orchestrator should inherit the default model"
 assert "p/cheap (#low|high): simple" in d["agents"]["orchestrator"]["system"]

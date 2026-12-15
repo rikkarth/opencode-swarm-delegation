@@ -37,7 +37,7 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 assert d.get("theme") == "mine" and d.get("later") == "also mine", f"user edits lost: {d}"
 assert d["watcher"] == {"ignore": ["x"]}
-assert "default_agent" not in d and "agents" not in d and "experimental" not in d, f"our keys left: {d}"
+assert "agents" not in d and "experimental" not in d, f"our keys left: {d}"
 PY
 [ "$(ls -A "$c/swarm-delegation")" = autoanswer.json ] || fail "uninstall left more than autoanswer.json: $(ls -A "$c/swarm-delegation")"
 [ ! -e "$c/plugins" ] || fail "plugins left behind: $(ls -A "$c/plugins")"
@@ -73,11 +73,11 @@ ln -s -- "$work/symlink-real/real.json" "$c/opencode.json"
 out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
 [ -L "$c/opencode.json" ] || fail "symlink was replaced by a regular file"
 grep -q symlink <<< "$out" || fail "symlink write-through not announced"
-grep -q default_agent "$work/symlink-real/real.json" || fail "symlink target not updated"
+grep -q subagent_depth "$work/symlink-real/real.json" || fail "symlink target not updated"
 [ "$(mode_of "$work/symlink-real/real.json")" = 640 ] || fail "target mode changed"
 "$inst" --config-dir "$c" --uninstall > /dev/null
 [ -L "$c/opencode.json" ] || fail "symlink replaced on uninstall"
-! grep -q default_agent "$work/symlink-real/real.json" || fail "uninstall did not clean the target"
+! grep -q subagent_depth "$work/symlink-real/real.json" || fail "uninstall did not clean the target"
 
 # --- finding 4: crafted manifest is ignored
 c="$(fresh manifest)"
@@ -102,7 +102,7 @@ grep -q 'warning' <<< "$out" || fail "no warning for crafted manifest entries"
 [ ! -e "$c/plugins/model-allowlist.ts" ] || fail "our own files should still be removed"
 # a backup path outside the config dir or without our prefix is ignored
 grep -q '"a": 1' "$c/opencode.json" || fail "config damaged"
-! grep -q default_agent "$c/opencode.json" || fail "default_agent left"
+! grep -q subagent_depth "$c/opencode.json" || fail "our keys left"
 
 # --- finding 5: a failure mid-install rolls everything back
 c="$(fresh rollback)"
@@ -126,7 +126,7 @@ grep -qi 'read-only\|not writable' <<< "$out" || fail "there is no read-only mes
 [ ! -e "$c/plugins" ] || fail "read-only refusal still wrote plugins"
 "$inst" --config-dir "$c" --no-detect --models "$models" --force > /dev/null
 [ "$(mode_of "$c/opencode.json")" = 444 ] || fail "forced write changed the mode"
-grep -q default_agent "$c/opencode.json" || fail "--force did not write"
+grep -q subagent_depth "$c/opencode.json" || fail "--force did not write"
 
 # --- --force replaces a hand-edited agent, also when nothing else changed
 c="$(fresh force-agent)"
@@ -187,10 +187,13 @@ d = json.load(open(sys.argv[1]))
 assert "default_agent" not in d, "default_agent was set"
 assert d["experimental"]["subagent_depth"] == 2 and "main" in d["agents"]
 PY
+grep -q 'no longer needed' <<< "$out" || fail "--no-default-agent did not print that it is no longer needed: $out"
 c="$(fresh notice)"
 out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
 # shellcheck disable=SC2016 # the backticks are literal text in the notice
-grep -q 'makes `main` your default agent. It also sets experimental.subagent_depth to 2 for all projects.' <<< "$out" || fail "the notice is missing"
+grep -q '`build` stays your default agent. Pick "main" in the agent switcher to use swarm mode.' <<< "$out" || fail "the notice is missing"
+# shellcheck disable=SC2016
+! grep -q 'makes `main` your default agent' <<< "$out" || fail "the old notice is still there"
 "$inst" --config-dir "$c" --no-detect --models "$models" --no-default-agent > /dev/null # re-run keeps ownership
 "$inst" --config-dir "$c" --uninstall > /dev/null
 [ ! -e "$c/opencode.json" ] || [ "$(cat "$c/opencode.json")" = "{}" ] || fail "uninstall left keys: $(cat "$c/opencode.json")"
@@ -201,9 +204,9 @@ if command -v script > /dev/null 2>&1; then
   printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
   printf 'n\n' | script -qec "$inst --config-dir $c --no-detect --models '$models'" /dev/null > /dev/null 2>&1 || true
   [ ! -e "$c/plugins" ] || fail "answering n still wrote plugins"
-  ! grep -q default_agent "$c/opencode.json" || fail "answering n still wrote the config"
+  ! grep -q subagent_depth "$c/opencode.json" || fail "answering n still wrote the config"
   printf 'y\n' | script -qec "$inst --config-dir $c --no-detect --models '$models'" /dev/null > /dev/null 2>&1 || true
-  grep -q default_agent "$c/opencode.json" || fail "answering y did not install"
+  grep -q subagent_depth "$c/opencode.json" || fail "answering y did not install"
 fi
 
 # --- M3: model refs checked against `opencode models`
@@ -261,7 +264,7 @@ cp -- "$c/swarm-delegation/overlay.json" "$work/overlay-original.json"
 out="$("$inst" --config-dir "$c" --no-detect --models "$models" --dry-run)"
 grep -q 'Overlay rule one' <<< "$out" || fail "the dry-run diff does not show the overlay"
 grep -q 'Local overlay:' <<< "$out" || fail "the dry run does not name the overlay file"
-! grep -q default_agent "$c/opencode.json" || fail "dry run with an overlay wrote the config"
+! grep -q subagent_depth "$c/opencode.json" || fail "dry run with an overlay wrote the config"
 "$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
 expect_overlay "$c" "Overlay rule one."
 [ "$(count_lines "$c/opencode.json" orchestrator "Overlay rule two.")" = 1 ] || fail "the list value was not applied"

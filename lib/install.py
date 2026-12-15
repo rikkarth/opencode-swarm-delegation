@@ -8,7 +8,8 @@ Subcommands (called by install.sh, not meant to be run by hand):
   check      read-only: exit 1 and list the differences when the installed items differ from this repo
 
 Everything is plain JSON + stdlib. Nothing here reads secrets: only opencode.json keys named
-default_agent, experimental.subagent_depth and agents.main/orchestrator are touched or compared.
+experimental.subagent_depth and agents.main/orchestrator are touched or compared. The installer never
+writes default_agent (OpenCode then uses "build"). It only removes one that an older release set.
 The optional swarm-delegation/overlay.json is read only: its text goes at the end of the agent prompts.
 swarm-delegation/autoanswer.json is the user's: the installer creates it once, then only reads and checks it.
 """
@@ -327,6 +328,19 @@ def render_config(old_text, old, new):
             except json.JSONDecodeError:
                 pass
     return dump(new, indent)
+
+
+def render_config_removing(old_text, old, new, removed):
+    """Like render_config, for a `new` that also lacks the top-level keys in `removed`. The removal is
+    spliced out in place when possible, so the rest of the file stays as it is."""
+    removed = [k for k in removed if k in old]
+    if not removed or not old_text:
+        return render_config(old_text, old, new)
+    base = {k: v for k, v in old.items() if k not in removed}
+    text = splice_remove(old_text, old, base)
+    if text is None:
+        return dump(new, detect_indent(old_text))
+    return render_config(text, base, new)
 
 
 def dump(data, indent=2):
@@ -1062,22 +1076,20 @@ def cmd_install(args):
     added = {}  # what we own now: dotted key -> value
     notes = []
 
+    # default_agent: the installer never writes it. An older release did, and recorded the value in the
+    # manifest. Migrate that: remove the key when it still has the recorded value, else keep the user's
+    # value. Either way it is no longer tracked. A default_agent that was never recorded is not ours.
     prev_keys = (prev.get("config") or {}).get("keys", {})
-    if args.no_default_agent:
-        # Leave default_agent alone; keep tracking it if an earlier run set it and it is unchanged.
-        if "default_agent" in prev_keys and new.get("default_agent") == prev_keys["default_agent"]:
-            added["default_agent"] = new["default_agent"]
-    elif "default_agent" not in new:
-        new["default_agent"] = rendered["default_agent"]
-        added["default_agent"] = rendered["default_agent"]
-    elif new["default_agent"] != rendered["default_agent"]:
-        if prev_keys.get("default_agent") == new["default_agent"]:
-            pass
+    da_migration, da_note = None, ""  # da_migration: None, "remove" or "untrack"
+    if "default_agent" in prev_keys:
+        recorded = prev_keys["default_agent"]
+        if "default_agent" in new and new["default_agent"] == recorded:
+            del new["default_agent"]
+            da_migration = "remove"
+            da_note = f"default_agent: remove installer-set {recorded}, OpenCode falls back to build"
         else:
-            conflicts.append(f'default_agent is "{new["default_agent"]}" (we want "main")')
-    else:
-        if "default_agent" in prev_keys:
-            added["default_agent"] = new["default_agent"]
+            da_migration = "untrack"
+            da_note = "default_agent: yours, no longer tracked"
 
     exp = new.setdefault("experimental", {}) if isinstance(new.get("experimental", {}), dict) else None
     if exp is None:
@@ -1170,10 +1182,14 @@ def cmd_install(args):
         ]
 
     # ---- show the plan
-    new_text = render_config(cfg_text, data, new)
+    new_text = render_config_removing(cfg_text, data, new, ["default_agent"] if da_migration == "remove" else [])
     config_changed = new_text != (cfg_text or "") and new != data
     say(f"Config dir: {cfg}")
     say(f"Config file: {cfg_path}" + ("" if cfg_text is not None else " (will be created)"))
+    if args.no_default_agent:
+        say("Note: --no-default-agent is no longer needed: the installer never sets default_agent. It is ignored.")
+    if da_note:
+        say(da_note)
     if overlay:
         say(f"Local overlay: {os.path.join(cfg, MANIFEST_DIR, OVERLAY_FILE)} (adds \"{OVERLAY_HEADING}\" to: {', '.join(overlay)})")
     if autoanswer is None:
@@ -1181,10 +1197,7 @@ def cmd_install(args):
     else:
         say(f"Auto-answer: {autoanswer_path} (mode {autoanswer[0]}, active rules: {autoanswer[1]})")
     if config_changed or conflicts:
-        if args.no_default_agent:
-            say("\nNote: This sets experimental.subagent_depth to 2 for all projects. The installer does not change default_agent.")
-        else:
-            say("\nNote: This makes `main` your default agent. It also sets experimental.subagent_depth to 2 for all projects.")
+        say('\nNote: This sets experimental.subagent_depth to 2 for all projects. `build` stays your default agent. Pick "main" in the agent switcher to use swarm mode.')
     if config_changed:
         say("\n--- opencode.json diff ---")
         sys.stdout.write(unified(cfg_text or "", new_text, "opencode.json"))
@@ -1214,6 +1227,7 @@ def cmd_install(args):
     changes = (
         config_changed
         or bool(conflicts)
+        or da_migration is not None
         or any(a not in ("same", "keep") for _, _, a in plan_files)
         or any(a != "same" for _, _, _, a, _ in bin_plan)
     )
@@ -1233,16 +1247,13 @@ def cmd_install(args):
 
     # ---- apply: conflicts accepted -> overwrite our owned keys
     if conflicts:
-        if "default_agent" not in added and not args.no_default_agent:
-            new["default_agent"] = rendered["default_agent"]
-            added["default_agent"] = rendered["default_agent"]
         new.setdefault("experimental", {})["subagent_depth"] = rendered["experimental"]["subagent_depth"]
         added["experimental.subagent_depth"] = rendered["experimental"]["subagent_depth"]
         new.setdefault("agents", {})
         for name in OWNED_AGENTS:
             new["agents"][name] = rendered["agents"][name]
             added[f"agents.{name}"] = rendered["agents"][name]
-        new_text = render_config(cfg_text, data, new)
+        new_text = render_config_removing(cfg_text, data, new, ["default_agent"] if da_migration == "remove" else [])
 
     # Order: plugins and models.json, then the manifest, then opencode.json last, so a failure never
     # leaves a config that points at files that are not there. A failure puts everything back.
@@ -1484,7 +1495,7 @@ def cmd_check(args):
     """Read-only drift check. Returns 0 when everything installed equals this repo, 1 when not.
     Compares: the plugins, the bin commands, the main and orchestrator agents in opencode.json
     (rendered like an install would: models.json, the model of each installed agent, overlay.json),
-    default_agent, experimental.subagent_depth, models.json and watchdog.json. It writes nothing."""
+    experimental.subagent_depth, a manifest that still tracks default_agent, models.json and watchdog.json. It writes nothing."""
     cfg = os.path.abspath(args.cfg)
     src = os.path.abspath(args.src)
     fragment = json.loads(read_text(os.path.join(src, "config", "agents.json")))
@@ -1583,9 +1594,10 @@ def cmd_check(args):
                 drift.append(detail)
         else:
             notes.append("opencode.json agents: not compared (models.json is missing or not usable)")
+        # default_agent is never compared with the repo. Only an old manifest that still tracks it is drift.
         owned_keys = ((manifest or {}).get("config") or {}).get("keys", {})
-        if "default_agent" in owned_keys and data.get("default_agent") != fragment["default_agent"]:
-            drift.append(f'opencode.json: default_agent is {data.get("default_agent")!r} (the repo sets {fragment["default_agent"]!r})')
+        if "default_agent" in owned_keys:
+            drift.append("manifest: installer-set default_agent still tracked; re-run install.sh")
         want_depth = fragment["experimental"]["subagent_depth"]
         exp = data.get("experimental") if isinstance(data.get("experimental"), dict) else {}
         if exp.get("subagent_depth") != want_depth:
