@@ -6,6 +6,9 @@ import SwarmWatchdog, {
   DEFAULTS,
   applyEvent,
   boardPath,
+  eventLoop,
+  RESUBSCRIBE_MAX_MS,
+  RESUBSCRIBE_MIN_MS,
   redact,
   buildBoard,
   findStalls,
@@ -530,5 +533,136 @@ describe("swarm-watchdog host timeouts", () => {
     const r = await tick(ctx, st, { now: T0 + 61 * MIN, cfgPath: join(dir, "w.json"), board: join(dir, "b.json"), hostTimeoutMs: 20 })
     expect(r.sent).toBe(0)
     expect(st.sessions.get("wrk")!.warned).toBe(0)
+  })
+})
+
+describe("swarm-watchdog event loop", () => {
+  const noSleep = () => {
+    const waits: number[] = []
+    return { waits, sleep: async (ms: number) => void waits.push(ms) }
+  }
+
+  test("subscribes again when the stream ends or throws, and keeps handling events", async () => {
+    const got: any[] = []
+    let calls = 0
+    let alive = true
+    const { waits, sleep } = noSleep()
+    await eventLoop({
+      subscribe: () => {
+        calls++
+        const n = calls
+        return (async function* () {
+          if (n === 1) return // ended
+          if (n === 2) throw new Error("dropped")
+          yield { n }
+          alive = false
+        })()
+      },
+      onEvent: (e) => got.push(e),
+      live: () => alive,
+      sleep,
+    })
+    expect(calls).toBe(3)
+    expect(got).toEqual([{ n: 3 }])
+    expect(waits).toEqual([RESUBSCRIBE_MIN_MS, RESUBSCRIBE_MIN_MS * 2])
+  })
+
+  test("a subscribe call that throws at once is retried, and the backoff is bounded", async () => {
+    let calls = 0
+    const { waits, sleep } = noSleep()
+    await eventLoop({
+      subscribe: () => {
+        calls++
+        throw new Error("no stream")
+      },
+      onEvent: () => {},
+      live: () => calls < 9,
+      sleep,
+    })
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MAX_MS])
+  })
+
+  test("the backoff restarts after a stream that delivered an event", async () => {
+    let calls = 0
+    const { waits, sleep } = noSleep()
+    await eventLoop({
+      subscribe: () => {
+        calls++
+        const n = calls
+        return (async function* () {
+          if (n === 3) yield { n }
+        })()
+      },
+      onEvent: () => {},
+      live: () => calls < 5,
+      sleep,
+    })
+    expect(waits).toEqual([1000, 2000, 1000, 2000])
+  })
+
+  test("stops when live() turns false, also during the wait, and an event handler error does not stop it", async () => {
+    let gen = 1
+    let calls = 0
+    const handled: number[] = []
+    await eventLoop({
+      subscribe: () => {
+        calls++
+        return (async function* () {
+          yield 1
+          yield 2
+        })()
+      },
+      onEvent: (e) => {
+        handled.push(e)
+        if (e === 1) throw new Error("odd event")
+      },
+      live: () => gen === 1,
+      sleep: async () => {
+        gen = 2 // reload while the loop waits
+      },
+    })
+    expect(calls).toBe(1)
+    expect(handled).toEqual([1, 2])
+  })
+
+  test("the plugin keeps its tick timer and handles events after the stream ended", async () => {
+    let calls = 0
+    const events: any[] = []
+    const ctx = {
+      event: {
+        subscribe: () => {
+          calls++
+          if (calls === 1) return (async function* () {})() // ends at once
+          return (async function* () {
+            while (events.length === 0) await new Promise((r) => setTimeout(r, 20))
+            while (events.length) yield events.shift()
+            await new Promise(() => {})
+          })()
+        },
+      },
+      session: { get: async () => ({}), synthetic: async () => {} },
+    }
+    const dir = tmp()
+    process.env.SWARM_BOARD_PATH = join(dir, "board.json")
+    process.env.OPENCODE_CONFIG_DIR = dir
+    const key = Symbol.for("opencode.plugin.swarm-watchdog.state")
+    try {
+      await SwarmWatchdog.setup(ctx)
+      const st = (globalThis as any)[key]
+      await new Promise((r) => setTimeout(r, 100))
+      expect(calls).toBe(1)
+      expect(st.timer).toBeDefined() // before: the end of the stream cleared it for good
+      events.push(created("q", undefined, "main"), ev("session.step.started", { sessionID: "q", agent: "main" }, Date.now()))
+      await new Promise((r) => setTimeout(r, RESUBSCRIBE_MIN_MS + 400))
+      expect(calls).toBe(2)
+      expect(st.sessions.get("q")?.executing).toBe(true)
+      expect(st.timer).toBeDefined()
+    } finally {
+      const st = (globalThis as any)[key]
+      clearTimeout(st?.timer)
+      st.gen++ // stop the loops
+      delete process.env.SWARM_BOARD_PATH
+      delete process.env.OPENCODE_CONFIG_DIR
+    }
   })
 })

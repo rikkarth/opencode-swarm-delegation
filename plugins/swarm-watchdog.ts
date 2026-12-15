@@ -53,8 +53,9 @@
  *
  * Reload: a plugin file edit loads a new module instance. The state lives on globalThis
  * (Symbol.for key) and keeps one timer handle and a generation number: setup clears the old
- * timer and bumps the generation, so an old loop stops. The event stream also closes when the
- * plugin unloads; the loop then clears its timer.
+ * timer and bumps the generation, so an old loop stops. If the event stream ends or fails, the
+ * loop subscribes again (backoff 1 s up to 30 s) and the tick timer keeps running; only a new
+ * generation stops it.
  *
  * Privacy: the board and the warnings carry the last tool arguments (80 chars) and the last
  * text (120 chars), unless `include_snippets` is false. Before it keeps a snippet, the plugin
@@ -545,6 +546,56 @@ export async function tick(
 
 // ---- plugin ---------------------------------------------------------------------------------
 
+// Resubscribe delay: 1 s after the first failure, doubling up to 30 s. It restarts at 1 s after
+// a stream that delivered an event.
+export const RESUBSCRIBE_MIN_MS = 1_000
+export const RESUBSCRIBE_MAX_MS = 30_000
+
+const sleepMs = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms)
+    ;(t as any)?.unref?.()
+  })
+
+/**
+ * Runs `onEvent` for every event of `subscribe()` until `live()` is false. If the stream ends or
+ * throws (the host dropped it), it waits with a bounded backoff and subscribes again. It never
+ * throws and never stops by itself.
+ */
+export async function eventLoop(opts: {
+  subscribe: () => AsyncIterable<any>
+  onEvent: (event: any) => void
+  live: () => boolean
+  sleep?: (ms: number) => Promise<void>
+  minMs?: number
+  maxMs?: number
+}): Promise<void> {
+  const sleep = opts.sleep ?? sleepMs
+  const minMs = opts.minMs ?? RESUBSCRIBE_MIN_MS
+  const maxMs = opts.maxMs ?? RESUBSCRIBE_MAX_MS
+  let delay = minMs
+  while (opts.live()) {
+    let got = false
+    try {
+      for await (const event of opts.subscribe()) {
+        if (!opts.live()) return
+        got = true
+        try {
+          opts.onEvent(event)
+        } catch {
+          // One odd event must not stop the loop.
+        }
+      }
+    } catch {
+      // The stream failed: subscribe again below.
+    }
+    if (!opts.live()) return
+    if (got) delay = minMs
+    await sleep(delay)
+    delay = Math.min(delay * 2, maxMs)
+  }
+}
+
 const SwarmWatchdogPlugin = {
   id: SOURCE,
 
@@ -574,24 +625,13 @@ const SwarmWatchdogPlugin = {
       }
       schedule(Math.min(FIRST_TICK_MS, readConfig().tick_s * 1000))
 
-      // Detached loop: setup must return. The stream closes when the plugin unloads.
-      void (async () => {
-        try {
-          for await (const event of ctx.event.subscribe({ types: TYPES })) {
-            if (!live()) break
-            try {
-              applyEvent(st, event)
-            } catch {
-              // One odd event must not stop the loop.
-            }
-          }
-        } finally {
-          if (live() && st.timer) {
-            clearTimeout(st.timer)
-            st.timer = undefined
-          }
-        }
-      })().catch(() => undefined)
+      // Detached loop: setup must return. If the event stream ends or fails, the loop subscribes
+      // again and the tick timer keeps running. Only a reload (new generation) stops it.
+      void eventLoop({
+        subscribe: () => ctx.event.subscribe({ types: TYPES }),
+        onEvent: (event) => applyEvent(st, event),
+        live,
+      }).catch(() => undefined)
     } catch (e) {
       console.warn(`[${SOURCE}] setup failed, plugin inactive: ${(e as Error).message}`)
     }
