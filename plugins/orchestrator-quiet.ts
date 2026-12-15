@@ -31,7 +31,7 @@
  * - State shared through globalThis (fast-path set, per-session lock) survives reloads in
  *   the same process; the lock serialises concurrent hook runs for one session.
  *
- * Cap: the hold lasts at most `quiet_max_wait_minutes` (models.json, default 30). On timeout it
+ * Cap: the hold lasts at most `quiet_max_wait_minutes` (models.json, default 45). On timeout it
  * logs a warning and returns, so the session goes idle and the normal report reaches MAIN.
  * ACTION text is XML-escaped (& < >) inside the <background-result> body.
  *
@@ -60,8 +60,8 @@ const KEY = Symbol.for("opencode.plugin.orchestrator-quiet.state")
 const state: State = ((globalThis as any)[KEY] ??= { delivered: new Map(), locks: new Map() })
 
 // Longest time the hook holds a session for its workers. Read from models.json
-// ("quiet_max_wait_minutes", a positive number) on every run; default 30 minutes.
-const DEFAULT_MAX_WAIT_MINUTES = 30
+// ("quiet_max_wait_minutes", a positive number) on every run; default 45 minutes.
+const DEFAULT_MAX_WAIT_MINUTES = 45
 const MAX_TIMER_MS = 2_147_483_647
 const maxWaitMs = (path = modelsPath()): number => {
   let minutes = DEFAULT_MAX_WAIT_MINUTES

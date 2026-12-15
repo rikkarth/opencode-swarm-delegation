@@ -122,15 +122,15 @@ const withConfigDir = async (content: unknown, fn: () => Promise<void>) => {
 }
 
 describe("orchestrator-quiet: wait cap", () => {
-  test("maxWaitMs reads quiet_max_wait_minutes, else defaults to 30 min", async () => {
+  test("maxWaitMs reads quiet_max_wait_minutes, else defaults to 45 min", async () => {
     const mod = await import("../../plugins/orchestrator-quiet.ts?cap-read")
     expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: 2 }))).toBe(120_000)
-    expect(mod.maxWaitMs(writeModels({ models: {} }))).toBe(30 * 60_000)
+    expect(mod.maxWaitMs(writeModels({ models: {} }))).toBe(45 * 60_000)
     for (const bad of [0, -1, "5", null, Number.NaN]) {
-      expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: bad }))).toBe(30 * 60_000)
+      expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: bad }))).toBe(45 * 60_000)
     }
-    expect(mod.maxWaitMs(writeModels("{nope"))).toBe(30 * 60_000)
-    expect(mod.maxWaitMs("/nonexistent/models.json")).toBe(30 * 60_000)
+    expect(mod.maxWaitMs(writeModels("{nope"))).toBe(45 * 60_000)
+    expect(mod.maxWaitMs("/nonexistent/models.json")).toBe(45 * 60_000)
     expect(mod.maxWaitMs(writeModels({ models: {}, quiet_max_wait_minutes: 1e9 }))).toBe(2_147_483_647)
   })
 

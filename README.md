@@ -190,7 +190,7 @@ OPENCODE_CONFIG_DIR=/path/to/dir opencode debug agents --standalone
     "<provider>/<big-model>": { "efforts": ["medium", "high"], "use": "hard debugging, design" }
   },
   "require_model_for": ["orchestrator"],
-  "quiet_max_wait_minutes": 30
+  "quiet_max_wait_minutes": 45
 }
 ```
 
@@ -200,7 +200,7 @@ The `<provider>/<model>` refs in this example are placeholders. Use refs from `o
 - `efforts` are the variants that a worker call can use (`provider/model#effort`). A model without `efforts` accepts no effort. The plugin ignores keys that start with `_`.
 - `use` is a hint for the prompt of the orchestrator.
 - `require_model_for` lists the agents that must set a model on each worker call. If the model lists efforts, these agents must also set an effort. Other agents can omit the model.
-- `quiet_max_wait_minutes` is optional. It is a positive number. The default is 30. It is the maximum time that `orchestrator-quiet` holds an orchestrator for its workers. At the timeout, the orchestrator goes idle, the plugin logs a warning, and the normal report goes to `main`. If your workers run for more than 30 minutes, increase the value.
+- `quiet_max_wait_minutes` is optional. It is a positive number. The default is 45, the same as the worker time budget in the orchestrator prompt. It is the maximum time that `orchestrator-quiet` holds an orchestrator for its workers. At the timeout, the orchestrator goes idle, the plugin logs a warning, and the normal report goes to `main`. If your workers run for more than 45 minutes, increase the value.
 - `model-allowlist.ts` reads the file on each `subagent` call. Thus, your edits apply without a restart. If the file is missing, the call fails, and the error gives the path.
 - The allowlist fails closed. It rejects a `model` that is not a string. It treats a call without an agent id as restricted. If the host does not have the `tool.hook` API, the setup throws an error. In all these cases, the call does not go through.
 - The orchestrator selects from a menu. The installer puts this menu in the prompt of the orchestrator (`{{MODEL_MENU}}`). After you edit `models.json` manually, run `./install.sh --models-file <file>` again. Then the prompt agrees with the file.
@@ -371,7 +371,7 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
 | `swarm-watchdog.ts` | event stream and a timer | Write a board of the running sessions. Warn about a subagent with no sign of progress. Never stop a session. |
 
-`orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 30, set in `models.json`). At the timeout, it logs a warning and lets the session go idle. In the message to `main`, the plugin XML-escapes the ACTION text (`&`, `<`, `>`).
+`orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 45, set in `models.json`). At the timeout, it logs a warning and lets the session go idle. In the message to `main`, the plugin XML-escapes the ACTION text (`&`, `<`, `>`).
 
 `swarm-watchdog` warns only. It never stops a session.
 
