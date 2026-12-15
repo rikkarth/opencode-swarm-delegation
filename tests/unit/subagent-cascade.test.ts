@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import SubagentCascade, { cascade, descendants, woken } from "../../plugins/subagent-cascade"
+import SubagentCascade, { RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, cascade, descendants, eventLoop, woken } from "../../plugins/subagent-cascade"
 
 // Tree: root -> a -> c ; root -> b
 const children: Record<string, string[]> = { root: ["a", "b"], a: ["c"], b: [], c: [] }
@@ -119,5 +119,57 @@ describe("subagent-cascade", () => {
 
   test("setup is a no-op when the host lacks the APIs", async () => {
     await expect(SubagentCascade.setup({})).resolves.toBeUndefined()
+  })
+
+  test("resubscribes when the stream ends, and still cascades a user interrupt", async () => {
+    const { ctx, interrupted } = fakeCtx()
+    let calls = 0
+    const queue: any[] = []
+    ctx.event.subscribe = (() => {
+      calls++
+      if (calls === 1) return (async function* () {})() // ends at once
+      return (async function* () {
+        while (queue.length === 0) await new Promise((r) => setTimeout(r, 20))
+        yield queue.shift()
+        await new Promise(() => {})
+      })()
+    }) as any
+    await SubagentCascade.setup(ctx)
+    queue.push({ data: { reason: "user", sessionID: "root" } })
+    await new Promise((r) => setTimeout(r, RESUBSCRIBE_MIN_MS + 500))
+    expect(calls).toBe(2)
+    expect(interrupted).toContain("a")
+    expect(interrupted.at(-1)).toBe("root")
+    ;(globalThis as any)[Symbol.for("opencode.plugin.subagent-cascade.state")].gen++ // stop the loop
+  })
+
+  test("a reload stops the loop of the old generation", async () => {
+    const live = { gen: 1 }
+    let calls = 0
+    await eventLoop({
+      subscribe: () => {
+        calls++
+        return (async function* () {})()
+      },
+      onEvent: () => {},
+      live: () => live.gen === 1,
+      sleep: async () => void live.gen++,
+    })
+    expect(calls).toBe(1)
+  })
+
+  test("eventLoop retries after a throw with a bounded backoff", async () => {
+    const waits: number[] = []
+    let calls = 0
+    await eventLoop({
+      subscribe: () => {
+        calls++
+        throw new Error("no stream")
+      },
+      onEvent: () => {},
+      live: () => calls < 9,
+      sleep: async (ms) => void waits.push(ms),
+    })
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MAX_MS])
   })
 })

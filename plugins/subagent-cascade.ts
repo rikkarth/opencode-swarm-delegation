@@ -20,12 +20,66 @@
  * risk: a prompt sent before the reports land, inside the ~2 s window, looks the same as the
  * orchestrator's own wake and is stopped too (the plugin API has no "is this session busy" call).
  *
+ * Resilience: if the event stream ends or fails, the plugin subscribes again (backoff 1 s up to
+ * 30 s). A reload bumps a generation number kept on globalThis, and the loop of the old
+ * generation stops. Without a reload, nothing stops the loop.
+ *
  * Limit: an interrupt of an idle session emits no event (execution.ts `stop` returns early
  * when nothing is active), so a plugin cannot cascade from an idle root.
  */
 
 // How long to wait for cancelled workers to settle before checking whether to re-interrupt.
 const SETTLE_WINDOW_MS = 2_000
+
+// Resubscribe delay: 1 s after the first failure, doubling up to 30 s. It restarts at 1 s after
+// a stream that delivered an event.
+const RESUBSCRIBE_MIN_MS = 1_000
+const RESUBSCRIBE_MAX_MS = 30_000
+
+// Generation number on globalThis: a reloaded module instance bumps it and the old loop stops.
+const KEY = Symbol.for("opencode.plugin.subagent-cascade.state")
+const gstate: { gen: number } = ((globalThis as any)[KEY] ??= { gen: 0 })
+
+const sleepMs = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms)
+    ;(t as any)?.unref?.()
+  })
+
+/** Runs `onEvent` for each event of `subscribe()` until `live()` is false. Resubscribes with a bounded backoff when the stream ends or throws. */
+const eventLoop = async (opts: {
+  subscribe: () => AsyncIterable<any>
+  onEvent: (event: any) => void
+  live: () => boolean
+  sleep?: (ms: number) => Promise<void>
+  minMs?: number
+  maxMs?: number
+}): Promise<void> => {
+  const sleep = opts.sleep ?? sleepMs
+  const minMs = opts.minMs ?? RESUBSCRIBE_MIN_MS
+  const maxMs = opts.maxMs ?? RESUBSCRIBE_MAX_MS
+  let delay = minMs
+  while (opts.live()) {
+    let got = false
+    try {
+      for await (const event of opts.subscribe()) {
+        if (!opts.live()) return
+        got = true
+        try {
+          opts.onEvent(event)
+        } catch {
+          // One odd event must not stop the loop.
+        }
+      }
+    } catch {
+      // The stream failed: subscribe again below.
+    }
+    if (!opts.live()) return
+    if (got) delay = minMs
+    await sleep(delay)
+    delay = Math.min(delay * 2, maxMs)
+  }
+}
 
 const descendants = async (ctx: any, root: string, seen: Set<string>): Promise<string[]> => {
   const out: string[] = []
@@ -83,15 +137,18 @@ const SubagentCascadePlugin = {
 
   async setup(ctx: any) {
     if (!ctx?.event?.subscribe || !ctx?.session?.list || !ctx?.session?.interrupt) return
-    // Detached loop: setup must return. The stream closes when the plugin unloads.
-    void (async () => {
-      for await (const event of ctx.event.subscribe({ types: ["session.execution.interrupted"] })) {
-        if (event?.data?.reason !== "user" || !event.data.sessionID) continue
+    const gen = ++gstate.gen
+    // Detached loop: setup must return. It resubscribes if the stream ends; a reload stops it.
+    void eventLoop({
+      subscribe: () => ctx.event.subscribe({ types: ["session.execution.interrupted"] }),
+      onEvent: (event) => {
+        if (event?.data?.reason !== "user" || !event.data.sessionID) return
         void cascade(ctx, event.data.sessionID).catch(() => undefined)
-      }
-    })().catch(() => undefined)
+      },
+      live: () => gstate.gen === gen,
+    }).catch(() => undefined)
   },
 }
 
 export default SubagentCascadePlugin
-export { SubagentCascadePlugin, cascade, descendants, woken }
+export { SubagentCascadePlugin, cascade, descendants, woken, eventLoop, RESUBSCRIBE_MIN_MS, RESUBSCRIBE_MAX_MS }
