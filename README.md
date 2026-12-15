@@ -500,6 +500,9 @@ The table lists the 17 cases. If a case failed during development, the note tell
 | 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
 | 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
 | 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Scripted run: pass with `sonnet` as `main`, fail with `haiku` (OpenCode 2.5.1) |
+| 18 | Orchestrator lock | The orchestrator runs only on one of the three allowed pairs. Scripted run: pass (OpenCode 2.5.1) |
+| 19 | Discuss first | Part C (a settled request goes to the orchestrator) passes. Parts A and B fail in two runs: `main` makes the edit itself (see `tests/live/README.md`) |
+| 20 | Phases | The first worker only investigates, a later `general` worker implements. Scripted run: pass on the second run (OpenCode 2.5.1) |
 
 ## Credits
 

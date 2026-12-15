@@ -95,6 +95,25 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 19 | `19-discuss-first.sh` | Slow, advanced (wording-dependent). Three parts, each in its own root session. A: an under-specified request ("Make the notes better.") gets no orchestrator and no subagent call except `explore`, at least one `?` in the text of main, and `notes.txt` unchanged. B: `discuss: create hello.txt containing hi.` gets no orchestrator and no `hello.txt`. C: a settled parallel request without a keyword ("the plan is settled, go ahead") dispatches an orchestrator in turn 1. If turn 1 has no dispatch, the case sends a second turn, "go", with `-s` and checks the dispatch then. The script prints which path happened. At least 2 workers, and `a.txt`, `b.txt`, `c.txt` exist |
 | 20 | `20-phases.sh` | Slow, advanced (wording-dependent). `app.sh` loads one of two config files (random for each run, the other is a decoy, both `PORT=3000`). `swarm this:` find the loaded file and set `PORT=8080` in it. The first worker only investigates (`explore`, or no edit, write or patch call). A later `general` worker starts after the first worker finished. Its brief (read with `sd_briefs`) names the loaded file. The loaded file has `PORT=8080` and the decoy is unchanged. On a failure the script prints the brief order |
 
+## Results of the integration run
+
+The combined changes (build stays the default agent, discuss first, and the live cases for the gate and the phases). OpenCode v2.5.1, throwaway config dir, orchestrator locked to `claude-agent/opus#xhigh`, `main` on `claude-agent/sonnet#medium`, workers from the allowlist (`claude-agent/haiku#low` in case 1). One run per case.
+
+| Case | Result | Evidence |
+|---|---|---|
+| 1 | pass | 3 `general` workers on `haiku#low`, 3 files written, main: "On it." and one final text, no edit tool |
+| 7 | pass | direct answer, no tool |
+| 14 | pass | one text ("There are no open PRs in this repository."), at least 1 tool call, no orchestrator |
+| 17 | pass | the answer says the installed copy differs, no offer of a check |
+| 20 | pass on the second run | brief order `explore`, `general`; the decoy file unchanged; `PORT=8080` in the loaded file. The first run stopped at once: `sd_briefs` queried a column `id` that `session_part` does not have (see below) |
+| 19 | fail, two runs, same 3 checks | part C passes (orchestrator in turn 1, 3 workers, 3 files). A: no `?` in the text and `notes.txt` changed. B: `hello.txt` was created |
+
+Why case 19 fails:
+
+- **A.** `main` called the `question` tool. In `opencode run` the tool fails: "This non-interactive run cannot ask the user questions, so the question was cancelled." Then `main` wrote the file itself and said "I couldn't ask you". A check that needs a `?` in the text, with no change, cannot pass while `main` uses the `question` tool in `opencode run`.
+- **B.** The prompt says the keyword "discuss" means "do not dispatch". `main` made no dispatch, and made the small edit itself. The case asserts that no file exists.
+- **`sd_briefs`.** `ORDER BY time_created, id` fails on OpenCode 2.5.1, because `session_part` has the columns `message_id`, `ordinal` and no `id`. The check "A: no subagent call other than explore" then passes with no data. `ORDER BY time_created, message_id, ordinal` works. Not fixed in this branch.
+
 ## Known flakiness
 
 - Cases 2, 3, 4, 13 and 16 need the orchestrator to send an ACTION. If a run does not send an ACTION, the first check fails. Run the case again.
