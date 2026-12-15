@@ -44,17 +44,18 @@ flowchart LR
     M -->|"acknowledgement, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent. It is not the default: `build` stays the default agent, and you select `main` in the agent switcher when you want swarm mode. It speaks as one assistant. It sends each task to one orchestrator, also if the task has several independent units. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. Each of these tools sets `permission: "edit"` (`packages/core/src/tool/plugin/edit.ts:275,277`, `write.ts:50,52` and `patch.ts:70,72`), and the host removes a tool when its permission is denied (`packages/core/src/tool.ts:669`). `main` keeps its read tools for quick answers.
-  - `main` answers a request itself only if all five conditions are true:
-    - The request is read-only. A request to create or change a file, or to run a command that changes state, always goes to an orchestrator. This is true also if the rest of the request is a quick lookup.
-    - The request needs a maximum of 3 tool calls, all from one source.
-    - The request takes seconds.
-    - The output is small.
-    - The request needs no judgement. It is a lookup, not a review or a diagnosis.
-  - Example: "List open PRs and their status". A pure question that needs no tool and has a short answer is also answered directly.
-  - `main` gives a direct answer in one message, with no acknowledgement.
-  - If `main` is in doubt, it sends the task to an orchestrator. If `main` reaches 3 tool calls and is not done, it sends the task with what it found. All other requests go to an orchestrator.
-- **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. It starts the workers first: it does not read the inputs before it dispatches. It has no shell tool and does not run a command through `execute`: it dispatches a `general` worker, also if the task has one unit. It uses its own tools only for cheap checks after a worker reports: read, grep, glob and one read-only `execute` get call. It never does a unit itself, and it never tells `main` that it cannot write a file: it starts a `general` worker. Then it reports one time. It starts each ACTION line exactly with `ACTION:`, without a number. The plugin does not match forms such as `ACTION 2:`. One ACTION is one line.
+- **main**: the primary agent. It is not the default: `build` stays the default agent, and you select `main` in the agent switcher when you want swarm mode. It is an opt-in swarm mode that discusses first. It speaks as one assistant. By default it works like a normal build session: it asks questions, reads, runs read-only commands, proposes approaches and makes small edits itself (one or two files, no plan needed). It has no `edit` deny. It may start `explore` workers to feed the discussion. It does not start `general` workers.
+  - It sends work to an orchestrator only when all four checks of the dispatch gate hold:
+    - The goal and the done-criteria are clear.
+    - The approach is decided. If it depends on findings, `main` investigates first (its own reads, or `explore` workers), brings the findings back, and decides with you.
+    - The work splits into 2 or more independent units, or it runs long.
+    - You approved the plan, or the request is complete enough that nothing is left to decide.
+  - A single-file fix or a quick lookup never goes through the swarm. If a check fails, `main` keeps talking.
+  - When the plan is settled, `main` writes it as the brief: goal, decisions and why, units, done-criteria, repo and paths, constraints. It shows you a short summary before it sends, unless you said go or used "swarm this".
+  - It sends all units of one task to one orchestrator. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task.
+  - Phases: investigate, decide and implement are separate. `main` never sends "investigate and implement" when the approach depends on what is found. It gets the findings, decides (or asks you), then sends the implementation with the decisions stated as facts. A choice that changes your goal, scope or cost, or that cannot be undone, is yours.
+  - Modes: write "discuss" to force discussion (no dispatch, even if the gate passes). Write "swarm this" (or "swarm it", "send it to the swarm") to force dispatch of a settled request, also a small one, with no summary step. If a decision is still open, `main` asks that one question first.
+- **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. It starts the workers first: it does not read the inputs before it dispatches. It has no shell tool and does not run a command through `execute`: it dispatches a `general` worker, also if the task has one unit. It uses its own tools only for cheap checks after a worker reports: read, grep, glob and one read-only `execute` get call. It never does a unit itself, and it never tells `main` that it cannot write a file: it starts a `general` worker. It keeps investigate, decide and implement as separate briefs: if the approach depends on findings, it sends only investigate units first (`explore`, or a read-only `general`), decides, and then sends implement briefs that state what was decided and why. A worker that hits a question stops and reports it as a finding. A choice that changes your goal, scope or cost goes up as an ACTION. Then it reports one time. It starts each ACTION line exactly with `ACTION:`, without a number. The plugin does not match forms such as `ACTION 2:`. One ACTION is one line.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents. `explore` does read-only search only. `general` does everything else: writes, repo changes, commands, research and multi-step work.
 
 ## Requirements
@@ -433,8 +434,8 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - `main` stays silent about progress.
   - `main` sends one short acknowledgement.
   - `main` speaks as one assistant. It does not name workers.
-  - `main` sends each task to one orchestrator.
-  - `main` sends each request to create or change a file to an orchestrator. A shell command of `main` can still change a file. Only the prompt stops this.
+  - `main` discusses first and dispatches only through the gate (see above). The gate, the keywords "discuss" and "swarm this", and the phases rule are prompt-only. `main` can edit files itself, so nothing stops it from doing larger work than the prompt allows.
+  - The orchestrator and its workers follow the phases rule (investigate, decide and implement are separate briefs, and a worker that hits a surprise reports it instead of guessing). This is prompt-only too.
   - The orchestrator selects a worker model. (Its own model is enforced only if you set `orchestrator_pairs`: see [Optional: lock the orchestrator model](#optional-lock-the-orchestrator-model).)
   - The orchestrator sends the ACTION first.
   - The orchestrator dispatches first. It uses its own tools (read, grep, glob and one read-only `execute` get call) only after a worker reports. Nothing blocks its other `execute` calls.
