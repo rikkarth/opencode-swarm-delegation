@@ -384,7 +384,7 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 | `lib/bin-known-hashes.json`, `lib/bin-hashes.sh` | The SHA-256 of every older version of the `bin/` commands, and the script that makes the list. The installer uses it to recognise a stale copy |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh`, `bin.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit, then the `bin/` commands and `--check` |
-| `tests/live/` | The live suite: 18 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 20 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -472,7 +472,7 @@ bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninsta
 bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay, auto-answer
 bash tests/installer/bin.sh    # bin/ install, no-clobber, --force, uninstall, --check (HOME is a temp dir)
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
-tests/live/run-all.sh          # 18 live cases, real LLM calls (see below)
+tests/live/run-all.sh          # 20 live cases, real LLM calls (see below)
 ```
 
 The live suite is in [tests/live](tests/live/README.md). It has one script for each case, a shared helper library, a runner, and a README with the requirements and the cost. It makes real LLM calls with `--auto` (approximately 1 to 4 minutes for each case). Thus, use a throwaway `OPENCODE_CONFIG_DIR`. The scripts refuse your real config, unless you set `SD_ALLOW_REAL_CONFIG=1`.
