@@ -490,13 +490,13 @@ The table lists the 17 cases. If a case failed during development, the note tell
 | 5 | Worker failure | Clean report, no hang |
 | 6 | Forbidden model | Blocked by the allowlist, or refused by main before any call. Main says that the model is not allowed. Scripted run: pass |
 | 7 | Trivial question | Answered directly, no tools. Scripted run: pass |
-| 8 | Related and unrelated follow-up | Fixed: reuse through sessionID, new orchestrator for an unrelated task. Every prompt writes a file, because `main` may answer a read-only lookup itself |
+| 8 | Related and unrelated follow-up | Fixed: reuse through sessionID, new orchestrator for an unrelated task. Every prompt starts with "swarm this:", so the dispatch gate does not apply. `main` makes no edit, write or patch call |
 | 9 | Interrupt | Fixed: cascade plugin, workers stop in 0.2 s |
 | 10 | Worker starts a subagent | The depth limit denies it cleanly |
 | 11 | Long worker, 150 s | No progress leak, no timeout |
 | 12 | Build agent starts general | Still works |
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
-| 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Scripted run: pass |
+| 14 | Quick read-only lookup | `main` answers in one message with at least 1 tool call, and starts no orchestrator and no child session. Scripted run: pass |
 | 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
 | 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
 | 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Scripted run: pass with `sonnet` as `main`, fail with `haiku` (OpenCode 2.5.1) |
