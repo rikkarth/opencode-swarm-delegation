@@ -376,7 +376,7 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 `swarm-watchdog` warns only. It never stops a session.
 
 - Every `tick_s` seconds (default 60), it writes the running sessions to a board file. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. The file is private to your user (mode 0600).
-- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window. The message names the agent of the stuck session. A stuck worker is handled by its orchestrator only. A stuck orchestrator is handled by `main` only.
+- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window. The message names the agent of the stuck session. A stuck worker is handled by its orchestrator only. A stuck orchestrator is handled by `main` only. Each message ends with `Warning N of 6.` (the plugin sends at most 6 for one session). If the event stream of the plugin ends or fails, the plugin subscribes again (wait 1 s, doubling up to 30 s) and the ticks go on.
 - It reads `swarm-delegation/watchdog.json` on each tick: `{"enabled": true, "stall_min": 30, "tick_s": 60, "include_snippets": true}`. To stop the plugin, set `"enabled": false`.
 - Each call to the host has a time limit of 10 s. A call that hangs cannot stop the next tick.
 
