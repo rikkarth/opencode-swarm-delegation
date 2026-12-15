@@ -6,3 +6,9 @@ indent_style = space
 indent_size = 2
 shell_variant = bash
 switch_case_indent = true
+
+[lib/bin-hashes.sh]
+indent_style = space
+indent_size = 2
+shell_variant = bash
+switch_case_indent = true
