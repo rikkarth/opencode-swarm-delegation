@@ -4,13 +4,13 @@ Optional helper commands for long-running work. Most of them only read. `swarm-a
 
 ## Install
 
-The installer does not copy these commands. It writes only in the OpenCode config dir. Copy them yourself to a directory on your `PATH`:
+`install.sh` (in the repo root) copies these commands to `~/.local/bin` (mode 0755) and keeps them current on each run. See the README, section "Helper commands", for the options (`--bin-dir`, `$SWARM_BIN_DIR`, `--no-bin`) and for what it does with a file that already exists. In short: it replaces a file that it installed, or a stale copy of an older release, and it backs it up first. It does not replace a file that you edited, unless you use `--force`. `./install.sh --check` tells you when the installed commands differ from the repo. `./install.sh --uninstall` removes the unchanged ones.
+
+To install them by hand:
 
 ```sh
 install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap ~/.local/bin/
 ```
-
-To remove them, delete the four files from that directory.
 
 ## Requirements
 

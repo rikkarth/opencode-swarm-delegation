@@ -91,10 +91,13 @@ Each `<ref-n>` is a `provider/model` ref. Write it exactly as `opencode models` 
 | Option | Effect |
 |---|---|
 | `--dry-run` | Show the diff and the file plan. Write nothing |
+| `--check` | Read-only drift check: exit 0 when everything installed equals this repo, else exit 1 and list the differences (see [Drift check](#drift-check---check)). Writes nothing |
 | `--uninstall` | Remove the items that the manifest lists, but only the items that did not change |
-| `--force` | Replace an existing `main` agent, `orchestrator` agent, `default_agent`, `subagent_depth` or edited plugin. The installer keeps backups. `--force` also writes a read-only `opencode.json` (on install and on `--uninstall`), accepts model refs that `opencode models` does not list, and skips the final y/N question |
+| `--force` | Replace an existing `main` agent, `orchestrator` agent, `default_agent`, `subagent_depth` edited plugin or edited `bin/` command. The installer keeps backups. `--force` also writes a read-only `opencode.json` (on install and on `--uninstall`), accepts model refs that `opencode models` does not list, and skips the final y/N question |
 | `--no-default-agent` | Do not set `default_agent`. You must select `main` yourself. The installer still sets `experimental.subagent_depth` to 2 |
 | `--no-detect` | Do not run `opencode models`. (That command loads plugins and can use the network.) The installer then does not check model refs, and it has no list for you to select from |
+| `--bin-dir DIR` | Where the `bin/` commands go. Default: `$SWARM_BIN_DIR`. If that is not set, and the config dir is the default one: `${XDG_BIN_HOME:-~/.local/bin}`. With another config dir, the commands are not installed unless you give this option |
+| `--no-bin` | Do not install the `bin/` commands |
 | `--config-dir DIR` | The config dir. Default: `$OPENCODE_CONFIG_DIR`. If that is not set: `${XDG_CONFIG_HOME:-~/.config}/opencode` |
 | `--models SPEC` | Worker models: `ref#efforts=when to use`, joined with `;`. Put the cheapest model first. The `=...` part is optional |
 | `--models-file FILE` | A `models.json` file (see `config/models.example.json`) |
@@ -113,6 +116,7 @@ The installer does only these things:
 |---|---|
 | Adds `default_agent`, `experimental.subagent_depth: 2`, `agents.main`, `agents.orchestrator` | `<config dir>/opencode.json` (first, it makes a backup with a timestamp: `opencode.json.bak-swarm-delegation-*`) |
 | Copies five plugins | `<config dir>/plugins/` |
+| Copies the four `bin/` commands (see [Helper commands](#helper-commands)) | the bin dir (default `~/.local/bin`) |
 | Writes the worker allowlist | `<config dir>/swarm-delegation/models.json` |
 | Writes the watchdog settings, if the file does not exist | `<config dir>/swarm-delegation/watchdog.json` |
 | Creates the auto-answer settings, if the file does not exist. It never replaces or removes this file (see [Auto-answer](#auto-answer-dry-run-first)) | `<config dir>/swarm-delegation/autoanswer.json` |
@@ -135,15 +139,28 @@ Safety:
 
 ### Helper commands
 
-The `bin/` dir has four optional commands: `swarm-status`, `swarm-abort`, `pr-board` and `swarm-reap`. The prompts of `main` and the orchestrator use them to check on long-running work. The installer does not copy them, because it writes only in the config dir.
+The `bin/` dir has four commands: `swarm-status`, `swarm-abort`, `pr-board` and `swarm-reap`. The prompts of `main` and the orchestrator use them to check on long-running work. The installer copies them to the bin dir (`--bin-dir`, `$SWARM_BIN_DIR`, else `~/.local/bin`, only with the default config dir) with mode 0755, and an update of the repo followed by `./install.sh` keeps them current.
 
-To install them, copy them to a directory on your `PATH`:
+How the installer treats a file that is already in the bin dir:
 
-```sh
-install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap ~/.local/bin/
-```
+| The existing file | Action |
+|---|---|
+| Missing | `create` |
+| Equal to the repo | `same` (a lost executable bit is repaired: `chmod`) |
+| What an earlier run installed (manifest hash), or equal to an older committed version of this repo (`lib/bin-known-hashes.json`) | `update`: a backup `<name>.bak-swarm-delegation-<time>`, then the new file. A copy that you made by hand from an older release is such a stale copy |
+| Anything else (a local edit) | `overwrite` is a conflict. The installer stops and writes nothing, until you use `--force` (it then keeps a backup) |
+
+`--dry-run` shows the plan and a diff of each file that would change. `--uninstall` removes the commands that are still unchanged and keeps edited ones and all backups. If you change a file in `bin/`, run `lib/bin-hashes.sh > lib/bin-known-hashes.json` before you commit, so that the older version stays recognised (`tests/installer/bin.sh` checks this).
 
 If the commands are not installed, the prompts skip these checks. `swarm-abort` is destructive: it stops a session and all of its subagents. See [bin/README.md](bin/README.md).
+
+### Drift check (`--check`)
+
+```sh
+./install.sh --check            # exit 0: equal. exit 1: lists what differs. exit 2: it could not check
+```
+
+`--check` writes nothing. It compares what is installed with this repo: the five plugins, the four `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `default_agent` (if the installer set it), `experimental.subagent_depth`, `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
 
 ## Use
 
@@ -325,10 +342,11 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
 | `plugins/swarm-watchdog.ts` | Writes a board of the running sessions. Warns `main` and the parent when a subagent runs for a long time with no sign of progress. It never stops a session |
-| `bin/` | Optional helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`. The installer does not copy them (see [Helper commands](#helper-commands)) |
+| `bin/` | Helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`. The installer copies them (see [Helper commands](#helper-commands)) |
 | `install.sh`, `lib/install.py` | The installer |
+| `lib/bin-known-hashes.json`, `lib/bin-hashes.sh` | The SHA-256 of every older version of the `bin/` commands, and the script that makes the list. The installer uses it to recognise a stale copy |
 | `tests/unit/` | The `bun test` tests for the plugins |
-| `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
+| `tests/installer/smoke.sh`, `hardening.sh`, `bin.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit, then the `bin/` commands and `--check` |
 | `tests/live/` | The live suite: 17 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
@@ -414,6 +432,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade, watchdog, auto-answer
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
 bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay, auto-answer
+bash tests/installer/bin.sh    # bin/ install, no-clobber, --force, uninstall, --check (HOME is a temp dir)
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
 tests/live/run-all.sh          # 17 live cases, real LLM calls (see below)
 ```

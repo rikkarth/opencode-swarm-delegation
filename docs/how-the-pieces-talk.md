@@ -96,7 +96,7 @@ The text after `WATCHDOG:` gives the agent name of the stuck session. One stuck 
 - A worker is stuck: only its orchestrator acts. It asks a worker to run `swarm-status`. If the worker is stuck, a worker runs `swarm-abort`, and the orchestrator dispatches the unit again. `main` also gets the message, because it is the root session. `main` does nothing and writes nothing.
 - An orchestrator is stuck: only `main` acts. `main` gets the message as the parent and as the root session. It runs `swarm-status` itself and writes no text. Only if it stops the stuck orchestrator does it tell you, in one line ("I stopped a stuck step and restarted it.").
 
-`swarm-status` and `swarm-abort` are optional commands in `bin/`. The installer does not copy them. Without them, the prompts skip these checks.
+`swarm-status` and `swarm-abort` are optional commands in `bin/`. `install.sh` copies them to `~/.local/bin`. Without them, the prompts skip these checks.
 
 ## What goes up
 

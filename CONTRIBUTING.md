@@ -7,6 +7,7 @@ Small changes with one purpose are the easiest to review.
 ```sh
 bun test tests/unit            # no dependencies to install
 bash tests/installer/smoke.sh
+bash tests/installer/bin.sh
 shellcheck install.sh tests/installer/smoke.sh
 ```
 
