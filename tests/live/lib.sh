@@ -88,7 +88,7 @@ sd_briefs() {
             || replace(replace(replace(COALESCE(json_extract(data, '\$.state.input.prompt'), ''), char(13), ''), char(9), ' '), char(10), '\\n')
           FROM session_part
           WHERE session_id = '$1' AND type = 'tool' AND json_extract(data, '\$.name') = 'subagent'
-          ORDER BY time_created, id;"
+          ORDER BY time_created, message_id, ordinal;"
 }
 # sd_edit_tools SESSION: the edit, write and patch tools the session used (sorted, one line, may be empty)
 sd_edit_tools() {
