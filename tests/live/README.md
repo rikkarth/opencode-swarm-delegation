@@ -97,22 +97,29 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 
 ## Results of the integration run
 
-The combined changes (build stays the default agent, discuss first, and the live cases for the gate and the phases). OpenCode v2.5.1, throwaway config dir, orchestrator locked to `claude-agent/opus#xhigh`, `main` on `claude-agent/sonnet#medium`, workers from the allowlist (`claude-agent/haiku#low` in case 1). One run per case.
+The combined changes (build stays the default agent, discuss first, and the live cases for the gate and the phases), plus the prompt change that makes `main` ask before it edits an unsettled request. OpenCode v2.5.1, throwaway config dir, orchestrator locked to `claude-agent/opus#xhigh`, `main` on `claude-agent/sonnet#medium`, workers from the allowlist.
+
+First run, before the prompt change (one run each unless noted):
 
 | Case | Result | Evidence |
 |---|---|---|
-| 1 | pass | 3 `general` workers on `haiku#low`, 3 files written, main: "On it." and one final text, no edit tool |
+| 1 | pass | 3 `general` workers on `haiku#low`, 3 files written, main sent "On it." and one final text, no edit tool |
 | 7 | pass | direct answer, no tool |
-| 14 | pass | one text ("There are no open PRs in this repository."), at least 1 tool call, no orchestrator |
+| 14 | pass | one text, at least 1 tool call, no orchestrator |
 | 17 | pass | the answer says the installed copy differs, no offer of a check |
-| 20 | pass on the second run | brief order `explore`, `general`; the decoy file unchanged; `PORT=8080` in the loaded file. The first run stopped at once: `sd_briefs` queried a column `id` that `session_part` does not have (see below) |
-| 19 | fail, two runs, same 3 checks | part C passes (orchestrator in turn 1, 3 workers, 3 files). A: no `?` in the text and `notes.txt` changed. B: `hello.txt` was created |
+| 20 | pass on the second run | the first run stopped at once: `sd_briefs` ordered by a column `id` that `session_part` does not have (fixed since) |
+| 19 | fail, two runs, same 3 checks | A: the `question` tool is cancelled in `opencode run`, and `main` edited `notes.txt` itself. B: `main` created `hello.txt` for "discuss: ...". C passed |
 
-Why case 19 fails:
+Second run, after the prompt change (`main` asks before it edits an open choice; with no question tool it writes the questions and stops; "discuss" means no edit until go) and the part A assertion (a `?` or a `question` tool call counts as asking):
 
-- **A.** `main` called the `question` tool. In `opencode run` the tool fails: "This non-interactive run cannot ask the user questions, so the question was cancelled." Then `main` wrote the file itself and said "I couldn't ask you". A check that needs a `?` in the text, with no change, cannot pass while `main` uses the `question` tool in `opencode run`.
-- **B.** The prompt says the keyword "discuss" means "do not dispatch". `main` made no dispatch, and made the small edit itself. The case asserts that no file exists.
-- **`sd_briefs`.** `ORDER BY time_created, id` fails on OpenCode 2.5.1, because `session_part` has the columns `message_id`, `ordinal` and no `id`. The check "A: no subagent call other than explore" then passes with no data. `ORDER BY time_created, message_id, ordinal` works. Not fixed in this branch.
+| Case | Result | Evidence |
+|---|---|---|
+| 19, run 1 | pass | A: 1 `question` call, `notes.txt` unchanged. B: "I haven't created anything yet", no `hello.txt`. C: orchestrator in turn 1, 3 workers |
+| 19, run 2 | pass | A: 1 `question` call. B: "`discuss` means I wait for your go". C: orchestrator in turn 1 |
+| 20 | pass | brief order `explore`, `general`; the decoy file unchanged; the implement brief names the loaded file |
+| 2 | pass | one `ACTION:` line reached main before the last worker finished; main used no edit tool |
+| 8 | pass | related follow-up reused the orchestrator, unrelated task started a second one; main used no edit tool |
+| 18 | pass | orchestrator: 4 requests, all `opus#xhigh`; orchestrator sessions made on `haiku#low`, `sonnet#medium` ran on `opus#xhigh`; the DeepSeek one ran no request on DeepSeek |
 
 ## Known flakiness
 
