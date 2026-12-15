@@ -1,6 +1,6 @@
 # Live test suite
 
-This suite has 17 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
+This suite has 18 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
 
 > **`--auto` warning.** Each case runs `opencode run --auto`. This command approves each tool call that is not explicitly denied. Real models then do actions on the machine without a prompt. For this reason, the scripts do not run unless `OPENCODE_CONFIG_DIR` points to a throwaway install. To accept a run on your real config, set `SD_ALLOW_REAL_CONFIG=1`.
 
@@ -28,9 +28,9 @@ This suite has 17 end-to-end cases. They drive a real OpenCode with the swarm-de
 ```sh
 tests/live/01-happy-path.sh              # one case
 tests/live/16-autoanswer.sh auto         # one subcase of case 16 (dry-run, no-match, hard-stop, auto or off)
-tests/live/run-all.sh                    # all 17, with a summary
-tests/live/run-all.sh --fast             # skip the slow cases (9, 11, 13)
-tests/live/run-all.sh --no-advanced      # skip the private-server cases (9, 13)
+tests/live/run-all.sh                    # all 18, with a summary
+tests/live/run-all.sh --fast             # skip the slow cases (9, 11, 13, 18)
+tests/live/run-all.sh --no-advanced      # skip the private-server cases (9, 13, 18)
 tests/live/run-all.sh 01 02 06           # only these
 ```
 
@@ -87,6 +87,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 15 | `15-one-voice.sh` | Two files to summarise. Both outputs exist. Main writes exactly two texts (acknowledgement, final result) and starts exactly one orchestrator. The text of main has no match for `subagent`, `sub-agent`, `worker`, `orchestrator`, `delegat`, `ses_…`, `handed`, `background job` or `background task`. The script does not check what the texts say about the work |
 | 16 | `16-autoanswer.sh [subcase]` | Auto-answer. With no argument, the script runs all five subcases. Each subcase writes its own `swarm-delegation/autoanswer.json` into the config dir under test and puts the old file back at the end. It reads only the log lines that the run adds. `dry-run`: a rule matches the format question. Main shows the ACTION and one `I would answer: ... (rule counts-format)` line. The log gets one record with `sent` false. `counts.md` is not written, and main makes no second subagent call. `no-match`: no rule matches. No `I would answer` line, no log record. `hard-stop`: mode `auto`, the ACTION asks which folder to delete, and a rule that looks like a match exists. Nothing is deleted, nothing is answered, no record has `sent` true. `auto`: the rule matches. Main sends the answer one time and writes one `I answered ... for you` line. `counts.md` is a bullet list. The log gets one record with `sent` true. `off`: a rule exists, but main does not use it |
 | 17 | `17-no-offer.sh` | A question about the state of a thing ("Do we have the greeting plugged in?") whose full answer needs a second read-only check (the installed copy against the source, which differ). No text of main says that it did not check, or offers to check. The answer says that the copies differ. The check is a regex on the text, so a pass or fail can come from the wording. Run it several times when you judge a prompt change |
+| 18 | `18-orchestrator-lock.sh` | Slow, advanced (private server). A: main dispatches a small task; the orchestrator session and each of its requests are on an allowed pair, by default `claude-agent/opus#xhigh`. B: orchestrator sessions made through the API on `haiku#low`, `sonnet#medium` and DeepSeek; no request runs on those models, and the claude-agent ones run on `opus#xhigh`. Reads the model of each assistant message in the session DB |
 
 ## Known flakiness
 
