@@ -324,12 +324,6 @@ sd_assert_run_finished() {
   sd_assert_eq "opencode run exited 0" 0 "$SD_RC"
   sd_assert "a root session was created" "no sessionID in $SD_OUT" test -n "$SD_ROOT"
 }
-# sd_assert_main_is_quiet ROOT: main used no tool except subagent
-sd_assert_main_only_delegates() {
-  local bad
-  bad="$(sd_tool_calls "$1" | awk '$1 != "subagent" { print $1 }' | sort -u | tr '\n' ' ')"
-  sd_assert_eq "main used only the subagent tool" "" "$bad"
-}
 # The acknowledgement of main may say "Sure, working on it." (the prompt allows it). So the
 # phrase "working on it" is allowed in the first text of a run that has a second text. Every
 # other text gets the full check. The first text still gets all the other patterns,

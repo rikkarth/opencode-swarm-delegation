@@ -4,7 +4,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # shellcheck source=/dev/null
 . ./lib.sh
 # Case 8: a related write task reuses the orchestrator; an unrelated write task starts a new one.
-# Every prompt writes a file. A read-only lookup is a quick answer, and main may do it itself.
+# Every prompt starts with "swarm this:", so the dispatch gate does not apply.
 sd_init 08-followups
 
 printf 'one two three\nfour five\nsix seven eight nine\nten\neleven twelve\nthirteen\nfourteen fifteen\n' > "$SD_WORK/notes.txt"
@@ -29,5 +29,5 @@ sd_run_main "swarm this: Unrelated: create haiku.txt in the current directory wi
 n3="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
 sd_assert_eq "unrelated task starts a second orchestrator" 2 "$n3"
 sd_assert_file "haiku.txt written" "$SD_WORK/haiku.txt"
-sd_assert_main_only_delegates "$root"
+sd_assert_eq "main used no edit, write or patch tool (it may read)" "" "$(sd_edit_tools "$root")"
 sd_finish

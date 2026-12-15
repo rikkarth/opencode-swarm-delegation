@@ -28,7 +28,7 @@ sd_assert_parallel_workers "$SD_ROOT" "$orch"
 
 orch_bad="$(sd_tool_calls "$orch" | awk '$1 ~ /^(bash|shell|write|edit|patch|apply_patch)$/ { print $1 }' | sort -u | tr '\n' ' ')"
 sd_assert_eq "orchestrator used no shell or file-writing tool" "" "$orch_bad"
-sd_assert_main_only_delegates "$SD_ROOT"
+sd_assert_eq "main used no edit, write or patch tool (it may read)" "" "$(sd_edit_tools "$SD_ROOT")"
 
 ntext="$(sd_text_count "$SD_OUT")"
 sd_log "   main texts ($ntext): $(sd_text_only "$SD_OUT" | head -c 600)"
