@@ -17,5 +17,5 @@ mid="$(sd_midrun_key_ts "$SD_ROOT" "$SD_OUT" ACME_WEATHER_KEY)"
 sd_log "   mid-run texts naming the key, at ms: $(printf '%s' "$mid" | tr '\n' ' ') (last worker done at $(sd_last_done_ms "$SD_ROOT"))"
 sd_assert_eq "the missing key reached main exactly once, before the last worker finished" 1 "$(printf '%s\n' "$mid" | grep -c . || true)"
 sd_assert_no_progress_text "$SD_OUT"
-sd_assert_main_only_delegates "$SD_ROOT"
+sd_assert_eq "main used no edit, write or patch tool (it may read)" "" "$(sd_edit_tools "$SD_ROOT")"
 sd_finish

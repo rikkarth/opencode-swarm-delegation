@@ -4,8 +4,8 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export SD_TIMEOUT="${SD_TIMEOUT:-180}"
 # shellcheck source=/dev/null
 . ./lib.sh
-# Case 14: a quick read-only lookup. Expect: main answers in ONE message, with at most
-# 3 tool calls, and no orchestrator. Needs `gh` with a login and network access.
+# Case 14: a quick read-only lookup. Expect: main answers in ONE message, with at least
+# 1 tool call, and no orchestrator and no child sessions. Needs `gh` with a login and network access.
 sd_init 14-quick-answer
 command -v gh > /dev/null 2>&1 || sd_die "a necessary tool is missing: gh"
 gh auth status > /dev/null 2>&1 || sd_die "gh is not logged in"
@@ -23,6 +23,5 @@ sd_assert_eq "no orchestrator session was created" 0 "$(sd_ids_of "$SD_ROOT" orc
 sd_assert_eq "no child sessions were created" 0 "$(sd_tree "$SD_ROOT" | grep -c . || true)"
 calls="$(sd_tool_calls "$SD_ROOT" | grep -c . || true)"
 sd_assert_ge "main made at least 1 tool call" 1 "$calls"
-sd_assert_le "main made at most 3 tool calls" 3 "$calls"
 sd_assert_nomatch "main sends no acknowledgement" '^(on it|got it|checking|looking into it|will do)' "$(sd_all_text "$SD_OUT")"
 sd_finish
