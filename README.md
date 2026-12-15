@@ -441,7 +441,7 @@ The live suite is in [tests/live](tests/live/README.md). It has one script for e
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 17 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 17 cases are 8 scripted (1, 2, 6, 7, 14, 15, 16 and 17) and 9 manual. Case 17 is new and we did not run it yet.
+The table lists the 17 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 17 cases are 8 scripted (1, 2, 6, 7, 14, 15, 16 and 17) and 9 manual. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
 
 | # | Case | Notes |
 |---|---|---|
@@ -461,7 +461,7 @@ The table lists the 17 cases. If a case failed during development, the note tell
 | 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Scripted run: pass |
 | 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
 | 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
-| 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Not yet run |
+| 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Scripted run: pass with `sonnet` as `main`, fail with `haiku` (OpenCode 2.5.1) |
 
 ## Credits
 
