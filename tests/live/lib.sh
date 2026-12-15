@@ -80,6 +80,20 @@ sd_tool_calls() {
   sd_sql "SELECT json_extract(data, '\$.name') || ' ' || COALESCE(json_extract(data, '\$.state.status'), '?')
           FROM session_part WHERE session_id = '$1' AND type = 'tool' ORDER BY time_created;"
 }
+# sd_briefs SESSION: the subagent calls of SESSION in order of time_created, one per line:
+# agent<TAB>time_created ms<TAB>brief (state.input.prompt, newlines and tabs as \n and a space)
+sd_briefs() {
+  sd_check_id "$1"
+  sd_sql "SELECT COALESCE(json_extract(data, '\$.state.input.agent'), '?') || char(9) || time_created || char(9)
+            || replace(replace(replace(COALESCE(json_extract(data, '\$.state.input.prompt'), ''), char(13), ''), char(9), ' '), char(10), '\\n')
+          FROM session_part
+          WHERE session_id = '$1' AND type = 'tool' AND json_extract(data, '\$.name') = 'subagent'
+          ORDER BY time_created, id;"
+}
+# sd_edit_tools SESSION: the edit, write and patch tools the session used (sorted, one line, may be empty)
+sd_edit_tools() {
+  sd_tool_calls "$1" | awk '$1 ~ /^(edit|write|patch|apply_patch)$/ { print $1 }' | sort -u | tr '\n' ' '
+}
 # sd_tool_errors SESSION: error text of failed tool parts. An empty id gives empty output
 # (for example, no orchestrator session exists), so that the caller's assertion fails cleanly.
 sd_tool_errors() {
