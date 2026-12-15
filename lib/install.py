@@ -2,9 +2,10 @@
 """Worker for install.sh: merge opencode-swarm-delegation into an OpenCode config dir.
 
 Subcommands (called by install.sh, not meant to be run by hand):
-  install    merge agents, copy plugins, write models.json and watchdog.json, write the manifest,
-             create autoanswer.json if it is missing
+  install    merge agents, copy plugins and the bin/ commands, write models.json and watchdog.json,
+             write the manifest, create autoanswer.json if it is missing
   uninstall  remove what the manifest says was added, and only if it is unchanged
+  check      read-only: exit 1 and list the differences when the installed items differ from this repo
 
 Everything is plain JSON + stdlib. Nothing here reads secrets: only opencode.json keys named
 default_agent, experimental.subagent_depth and agents.main/orchestrator are touched or compared.
@@ -27,6 +28,13 @@ import tempfile
 
 PLUGINS = ["autoanswer.ts", "model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts", "swarm-watchdog.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
+# The helper commands in bin/. They go to a bin dir (default ~/.local/bin), not into the config dir,
+# so the manifest lists them in its own "bin" section: {"dir": ABSOLUTE_DIR, "files": {name: sha}}.
+BINS = ["pr-board", "swarm-abort", "swarm-reap", "swarm-status"]
+BIN_MODE = 0o755
+# SHA-256 of every earlier committed version of each bin command (made by lib/bin-hashes.sh). A pre-existing
+# file that is not in the manifest but equals one of these is a stale copy that we may replace.
+KNOWN_HASHES_FILE = os.path.join("lib", "bin-known-hashes.json")
 MANIFEST_DIR = "swarm-delegation"
 # The swarm-watchdog plugin writes this file with its defaults when it is missing. The installer
 # writes it first, so that the manifest owns it and uninstall removes it (if it is unchanged).
@@ -206,12 +214,13 @@ def read_text(path):
         return fh.read()
 
 
-def write_atomic(path, data, default_mode=0o600):
+def write_atomic(path, data, default_mode=0o600, force_mode=None):
     """Write through symlinks, atomically, keeping the file's mode.
 
     The temp file is a fresh mkstemp file in the target's own directory (never a fixed name), the
     mode is copied from the file being replaced (default_mode for a new file), and the temp file is
-    removed if anything fails before the rename."""
+    removed if anything fails before the rename. force_mode (used for the bin commands, which must
+    be executable) replaces the mode of the file being replaced."""
     target = os.path.realpath(path)
     folder = os.path.dirname(target)
     os.makedirs(folder, exist_ok=True)
@@ -219,6 +228,8 @@ def write_atomic(path, data, default_mode=0o600):
         mode = stat.S_IMODE(os.stat(target).st_mode)
     except FileNotFoundError:
         mode = default_mode
+    if force_mode is not None:
+        mode = force_mode
     if isinstance(data, str):
         data = data.encode("utf-8")
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".swarm-delegation-")
@@ -768,7 +779,24 @@ def sanitize_manifest(raw, cfg):
             clean_files[rel] = digest
         else:
             warn(f"manifest: the installer ignores the file entry {rel!r} (this installer does not write that file, or the file is not in {cfg})")
-    return {"config": meta, "files": clean_files}
+    clean_bin = {"dir": None, "files": {}}
+    b = raw.get("bin")
+    if b is not None and not isinstance(b, dict):
+        warn("manifest: the bin section is not correct. The installer ignores it")
+        b = None
+    bfiles = (b or {}).get("files")
+    for name, digest in (bfiles.items() if isinstance(bfiles, dict) else []):
+        if name in BINS and isinstance(digest, str):
+            clean_bin["files"][name] = digest
+        else:
+            warn(f"manifest: the installer ignores the bin entry {name!r} (this installer does not write that command)")
+    bdir = (b or {}).get("dir")
+    if isinstance(bdir, str) and os.path.isabs(bdir):
+        clean_bin["dir"] = bdir
+    elif clean_bin["files"]:
+        warn("manifest: the bin dir is not an absolute path. The installer ignores the bin entries")
+        clean_bin["files"] = {}
+    return {"config": meta, "files": clean_files, "bin": clean_bin}
 
 
 def load_manifest(cfg_dir):
@@ -808,7 +836,7 @@ class Txn:
         self.backups.append(dest)
         return dest
 
-    def write(self, path, data, default_mode):
+    def write(self, path, data, default_mode, force_mode=None):
         target = os.path.realpath(path)
         folder = os.path.dirname(target)
         while not os.path.isdir(folder):
@@ -821,7 +849,7 @@ class Txn:
             mode = stat.S_IMODE(os.stat(target).st_mode)
         except FileNotFoundError:
             pass
-        write_atomic(target, data, default_mode)
+        write_atomic(target, data, default_mode, force_mode)
         # Recorded only once the rename happened: a write that fails leaves the target as it was.
         self.entries.append((target, old, mode))
 
@@ -857,6 +885,69 @@ def check_writable(path, args):
     if os.path.exists(target) and not os.access(target, os.W_OK) and not args.force:
         raise Refuse(f"{target} is read-only. Make it writable, or run again with --force to replace it. The installer keeps its mode.")
 
+
+# --------------------------------------------------------------------------- bin commands
+
+def load_known_hashes(src):
+    """{command: set of sha256} of earlier committed versions. A missing or bad file means no stale
+    copy is recognised, so a differing file is then a conflict (the safe side)."""
+    try:
+        raw = json.loads(read_text(os.path.join(src, KNOWN_HASHES_FILE)))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {k: {h for h in v if isinstance(h, str)} for k, v in raw.items() if k in BINS and isinstance(v, list)}
+
+
+def is_exec(path):
+    return bool(stat.S_IMODE(os.stat(path).st_mode) & 0o111)
+
+
+def classify_bin(name, dest, content, tracked, known):
+    """One bin command -> (action, reason). Actions: create, same, chmod, update, overwrite. Refuses when `dest` is a directory.
+
+    update    : the file is what an earlier install wrote (manifest hash), or equals an earlier
+                committed version of this repo (a stale copy, for example one copied by hand).
+    overwrite : the file differs, and we do not know it. Likely a local edit: a conflict."""
+    if not os.path.lexists(dest):
+        return "create", ""
+    if os.path.isdir(dest):
+        raise Refuse(f"{dest} is a directory. Move it away, then run again.")
+    cur = open(dest, "rb").read()
+    if cur == content:
+        return ("same", "") if is_exec(dest) else ("chmod", "not executable")
+    digest = sha(cur)
+    if tracked.get(name) == digest:
+        return "update", "installed by an earlier run"
+    if digest in known.get(name, ()):
+        return "update", "stale copy of an older release"
+    return "overwrite", "it differs from this repo, and it is not an older release (a local edit?)"
+
+
+def plan_bins(src, bin_dir, prev_bin, known):
+    """The plan for the bin commands: a list of (name, dest, content, action, reason)."""
+    tracked = prev_bin.get("files", {}) if prev_bin.get("dir") == bin_dir else {}
+    plan = []
+    for name in BINS:
+        dest = os.path.join(bin_dir, name)
+        content = open(os.path.join(src, "bin", name), "rb").read()
+        action, reason = classify_bin(name, dest, content, tracked, known)
+        plan.append((name, dest, content, action, reason))
+    return plan
+
+
+def show_bin_plan(plan, bin_dir):
+    say(f"\nBin dir: {bin_dir}")
+    for name, dest, content, action, reason in plan:
+        say(f"  {action:9} {dest}" + (f" ({reason})" if reason else ""))
+    for name, dest, content, action, reason in plan:
+        if action in ("update", "overwrite") and os.path.isfile(dest):
+            sys.stdout.write("\n" + unified(read_text(dest), content.decode("utf-8", "replace"), f"bin/{name}"))
+
+
+def path_has(directory):
+    return os.path.realpath(directory) in {os.path.realpath(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p}
 
 
 def cmd_install(args):
@@ -1013,6 +1104,16 @@ def cmd_install(args):
                 conflicts.append(f"{dest} exists and is different (this installer did not install it, or somebody edited it after the install)")
                 plan_files.append((dest, content, "overwrite"))
 
+    # ---- plan the bin commands (separate conflicts: they never touch opencode.json)
+    bin_dir = os.path.abspath(args.bin_dir) if args.bin_dir else None
+    prev_bin = prev.get("bin") or {"dir": None, "files": {}}
+    bin_plan, bin_conflicts = [], []
+    if bin_dir:
+        bin_plan = plan_bins(src, bin_dir, prev_bin, load_known_hashes(src))
+        bin_conflicts = [
+            f"{dest} exists and is different ({reason})" for _, dest, _, action, reason in bin_plan if action == "overwrite"
+        ]
+
     # ---- show the plan
     new_text = render_config(cfg_text, data, new)
     config_changed = new_text != (cfg_text or "") and new != data
@@ -1038,17 +1139,29 @@ def cmd_install(args):
     for dest, _, action in plan_files:
         say(f"  {action:9} {dest}")
 
-    if conflicts:
+    if bin_dir:
+        show_bin_plan(bin_plan, bin_dir)
+        if not path_has(bin_dir):
+            say(f"Note: {bin_dir} is not on your PATH.")
+    elif args.bin_note:
+        say(f"\nBin commands: {args.bin_note}")
+
+    if conflicts or bin_conflicts:
         say("\nConflicts:")
-        for c in conflicts:
+        for c in conflicts + bin_conflicts:
             say(f"  - {c}")
         if args.dry_run:
             say("\n(dry run) On a real run, these conflicts need --force or your confirmation.")
         elif not confirm("Replace these items? (The installer keeps a backup with a timestamp.)", args):
-            raise Refuse("Stopped: the install must replace existing config. To replace it, run again with --force.")
+            raise Refuse("Stopped: the install must replace existing files or config. To replace them, run again with --force.")
 
     # An accepted conflict is a change: the apply step below replaces the conflicting keys.
-    changes = config_changed or bool(conflicts) or any(a not in ("same", "keep") for _, _, a in plan_files)
+    changes = (
+        config_changed
+        or bool(conflicts)
+        or any(a not in ("same", "keep") for _, _, a in plan_files)
+        or any(a != "same" for _, _, _, a, _ in bin_plan)
+    )
     if config_changed or conflicts:
         check_writable(cfg_path, args)
     if args.dry_run:
@@ -1059,7 +1172,7 @@ def cmd_install(args):
         return 0
     # A person at a terminal gets a last y/N after the diff; scripts and pipes proceed. --force
     # means "don't ask", and a yes to the conflict question above already was the confirmation.
-    if not args.force and not conflicts and ask_yes_no("\nApply these changes?") is False:
+    if not args.force and not conflicts and not bin_conflicts and ask_yes_no("\nApply these changes?") is False:
         say("Cancelled: nothing written.")
         return 1
 
@@ -1115,6 +1228,20 @@ def cmd_install(args):
             txn.write(dest, content, 0o644)
             files_rec[rel] = sha(content)
 
+        bin_rec = dict(prev_bin["files"]) if (not bin_dir or prev_bin.get("dir") == bin_dir) else {}
+        for name, dest, content, action, _ in bin_plan:
+            if action == "same":
+                # Track an identical file only if it is a plain file: never a link the user made.
+                if not os.path.islink(dest):
+                    bin_rec[name] = sha(content)
+                continue
+            if action in ("update", "overwrite") and os.path.lexists(dest):
+                say(f"Backup: {txn.backup(dest)}")
+            txn.write(dest, content, BIN_MODE, BIN_MODE)
+            bin_rec[name] = sha(content)
+        if bin_dir and prev_bin.get("dir") not in (None, bin_dir) and prev_bin["files"]:
+            say(f"Note: the bin commands that an earlier run put in {prev_bin['dir']} stay there. Remove them yourself.")
+
         created_cfg = prev.get("config", {}).get("created_file", False) or cfg_text is None
         keys_rec = {k: v for k, v in added.items() if not k.startswith("agents.")}
         agents_rec = {k.split(".", 1)[1]: chash(v) for k, v in added.items() if k.startswith("agents.")}
@@ -1135,6 +1262,10 @@ def cmd_install(args):
             },
             "files": files_rec,
         }
+        if bin_dir:
+            manifest_new["bin"] = {"dir": bin_dir, "files": bin_rec}
+        elif prev_bin["files"]:
+            manifest_new["bin"] = prev_bin
         txn.write(mpath, dump(manifest_new), 0o644)
         if write_cfg:
             note_symlink(cfg_path)
@@ -1235,6 +1366,15 @@ def cmd_uninstall(args):
             remove_files.append(dest)
         else:
             kept.append(f"{rel} changed after the install: left in place")
+    bin_meta = manifest.get("bin") or {"dir": None, "files": {}}
+    for name, digest in bin_meta["files"].items():
+        dest = os.path.join(bin_meta["dir"], name)
+        if not os.path.lexists(dest):
+            continue
+        if os.path.isfile(dest) and sha(open(dest, "rb").read()) == digest:
+            remove_files.append(dest)
+        else:
+            kept.append(f"{dest} changed after the install: left in place")
     say("\nFiles to remove:")
     for f in remove_files:
         say(f"  {f}")
@@ -1275,11 +1415,136 @@ def cmd_uninstall(args):
     return 0
 
 
+# --------------------------------------------------------------------------- check
+
+def diff_head(old, new, name, limit=16):
+    lines = unified(old, new, name).splitlines()
+    out = ["      " + l for l in lines[:limit]]
+    if len(lines) > limit:
+        out.append(f"      ... ({len(lines) - limit} more diff lines)")
+    return "\n".join(out)
+
+
+def cmd_check(args):
+    """Read-only drift check. Returns 0 when everything installed equals this repo, 1 when not.
+    Compares: the plugins, the bin commands, the main and orchestrator agents in opencode.json
+    (rendered like an install would: models.json, the model of each installed agent, overlay.json),
+    default_agent, experimental.subagent_depth, models.json and watchdog.json. It writes nothing."""
+    cfg = os.path.abspath(args.cfg)
+    src = os.path.abspath(args.src)
+    fragment = json.loads(read_text(os.path.join(src, "config", "agents.json")))
+    mpath, manifest = load_manifest(cfg)
+    cfg_path, cfg_text, data = load_config(cfg)
+    drift, notes = [], []
+    say(f"Config dir: {cfg}")
+    if manifest is None:
+        drift.append(f"not installed: there is no manifest at {mpath}")
+
+    # plugins
+    for fname in PLUGINS:
+        dest = os.path.join(cfg, "plugins", fname)
+        want = open(os.path.join(src, "plugins", fname), "rb").read()
+        if not os.path.exists(dest):
+            drift.append(f"plugins/{fname}: missing")
+        elif open(dest, "rb").read() != want:
+            drift.append(f"plugins/{fname}: differs from the repo")
+
+    # bin commands
+    if args.bin_dir:
+        bin_dir = os.path.abspath(args.bin_dir)
+        known = load_known_hashes(src)
+        for name in BINS:
+            dest = os.path.join(bin_dir, name)
+            want = open(os.path.join(src, "bin", name), "rb").read()
+            if not os.path.exists(dest):
+                drift.append(f"bin/{name}: missing in {bin_dir}")
+            elif open(dest, "rb").read() != want:
+                kind = "an older release" if sha(open(dest, "rb").read()) in known.get(name, ()) else "a local edit or an unknown version"
+                drift.append(f"bin/{name}: differs from the repo ({kind}) in {bin_dir}")
+            elif not is_exec(dest):
+                drift.append(f"bin/{name}: not executable in {bin_dir}")
+    else:
+        notes.append(f"bin commands: not checked ({args.bin_note or 'no bin dir'})")
+
+    # models.json
+    models_path = os.path.join(cfg, MANIFEST_DIR, "models.json")
+    doc = None
+    if not os.path.exists(models_path):
+        drift.append(f"{MANIFEST_DIR}/models.json: missing")
+    else:
+        try:
+            doc = validate_models(json.loads(read_text(models_path)), models_path)
+            bad = sorted(r for r in doc["models"] if not r.startswith("_") and r.split("/", 1)[0] in PLACEHOLDER_PROVIDERS)
+            if bad:
+                drift.append(f"{MANIFEST_DIR}/models.json: placeholder model refs: " + ", ".join(bad))
+        except (json.JSONDecodeError, Refuse) as exc:
+            drift.append(f"{MANIFEST_DIR}/models.json: not usable ({exc})")
+            doc = None
+
+    # watchdog.json: the user's own settings. Missing or broken is drift. Other values are a note.
+    wd_path = os.path.join(cfg, MANIFEST_DIR, "watchdog.json")
+    if not os.path.exists(wd_path):
+        drift.append(f"{MANIFEST_DIR}/watchdog.json: missing")
+    else:
+        try:
+            wd = json.loads(read_text(wd_path))
+            if not isinstance(wd, dict):
+                raise ValueError("the top level is not an object")
+            if wd != WATCHDOG_DEFAULTS:
+                notes.append(f"{MANIFEST_DIR}/watchdog.json differs from the defaults (your settings: not drift)")
+        except ValueError as exc:
+            drift.append(f"{MANIFEST_DIR}/watchdog.json: not valid ({exc})")
+
+    # opencode.json: the agents, default_agent and the depth
+    if cfg_text is None:
+        drift.append(f"{cfg_path}: missing")
+    else:
+        agents = data.get("agents") if isinstance(data.get("agents"), dict) else {}
+        overlay = load_overlay(cfg)
+        if doc is not None:
+            models = {n: (agents.get(n) or {}).get("model", "") for n in OWNED_AGENTS}
+            rendered = render_agents(fragment, doc, models["main"], models["orchestrator"], overlay)
+            for name in OWNED_AGENTS:
+                have, want = agents.get(name), rendered["agents"][name]
+                if have is None:
+                    drift.append(f"opencode.json: agents.{name} is missing")
+                    continue
+                if have == want:
+                    continue
+                fields = sorted(k for k in set(have) | set(want) if have.get(k) != want.get(k))
+                detail = f"opencode.json: agents.{name} differs from the repo (" + ", ".join(fields) + ")"
+                if "system" in fields and isinstance(have.get("system"), str):
+                    detail += "\n" + diff_head(have["system"], want["system"], f"agents.{name}.system")
+                drift.append(detail)
+        else:
+            notes.append("opencode.json agents: not compared (models.json is missing or not usable)")
+        owned_keys = ((manifest or {}).get("config") or {}).get("keys", {})
+        if "default_agent" in owned_keys and data.get("default_agent") != fragment["default_agent"]:
+            drift.append(f'opencode.json: default_agent is {data.get("default_agent")!r} (the repo sets {fragment["default_agent"]!r})')
+        want_depth = fragment["experimental"]["subagent_depth"]
+        exp = data.get("experimental") if isinstance(data.get("experimental"), dict) else {}
+        if exp.get("subagent_depth") != want_depth:
+            drift.append(f"opencode.json: experimental.subagent_depth is {exp.get('subagent_depth')!r} (the repo needs {want_depth})")
+
+    for n in notes:
+        say(f"Note: {n}")
+    if drift:
+        say(f"\nDRIFT: {len(drift)} difference(s) between the installed items and this repo:")
+        for d in drift:
+            say(f"  - {d}")
+        say("\nTo see the plan: ./install.sh --dry-run. To update: ./install.sh")
+        return 1
+    say("\nOK: everything installed equals this repo. No drift.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     pi = sub.add_parser("install")
     pu = sub.add_parser("uninstall")
+    pc = sub.add_parser("check")
+    pc.add_argument("--cfg", required=True)
     for p in (pi, pu):
         p.add_argument("--cfg", required=True)
         p.add_argument("--dry-run", action="store_true")
@@ -1291,9 +1556,14 @@ def main():
     pi.add_argument("--main-model")
     pi.add_argument("--orchestrator-model")
     pi.add_argument("--no-default-agent", action="store_true")
+    for p in (pi, pc):
+        p.add_argument("--bin-dir", help="where the bin/ commands go (an absolute path). Not given: the commands are not installed")
+    pi.add_argument("--bin-note", help="text for the plan when --bin-dir is not given")
+    pc.add_argument("--src", required=True)
+    pc.add_argument("--bin-note")
     args = ap.parse_args()
     try:
-        return cmd_install(args) if args.cmd == "install" else cmd_uninstall(args)
+        return {"install": cmd_install, "uninstall": cmd_uninstall, "check": cmd_check}[args.cmd](args)
     except Refuse as exc:
         print(f"install.sh: {exc}", file=sys.stderr)
         return 2

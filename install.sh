@@ -10,14 +10,21 @@ usage() {
 Usage: ./install.sh [options]
 
   --dry-run                  Show the diff and the file plan. Write nothing.
+  --check                    Read-only drift check. Compare the plugins, the bin commands, the main and
+                             orchestrator agents (with overlay.json), models.json and watchdog.json with this
+                             repo. Exit 0 when equal. Exit 1 and list the differences when not. Writes nothing.
   --uninstall                Remove the items that this installer added (see swarm-delegation/manifest.json).
-  --force                    Replace an existing main agent, orchestrator agent or edited plugin. The installer
-                             keeps backups. --force also writes a read-only opencode.json, accepts model refs
+  --force                    Replace an existing main agent, orchestrator agent, edited plugin or edited bin
+                             command. The installer keeps backups. --force also writes a read-only opencode.json, accepts model refs
                              that `opencode models` does not list, and skips the final y/N question.
   --no-default-agent         Do not set default_agent. You must select the main agent yourself.
                              The installer still sets experimental.subagent_depth to 2.
   --no-detect                Do not run `opencode models`. (That command loads plugins and can use the network.)
                              The installer then does not check model refs, and it has no list to select from.
+  --bin-dir DIR              Where the bin/ commands go. Default: $SWARM_BIN_DIR. If that is not set and the
+                             config dir is the default one: ${XDG_BIN_HOME:-~/.local/bin}. With another config
+                             dir, the installer does not install the commands, unless you give this option.
+  --no-bin                   Do not install the bin/ commands.
   --config-dir DIR           The config dir. Default: $OPENCODE_CONFIG_DIR. If that is not set:
                              ${XDG_CONFIG_HOME:-~/.config}/opencode.
   --models SPEC              The worker model list: "prov/model#low,high=use text;prov2/model2#low".
@@ -28,6 +35,11 @@ Usage: ./install.sh [options]
   --orchestrator-model REF[#EFFORT]
                              The model for the orchestrator agent. Default: your default model.
   -h, --help                 Show this help.
+
+Bin commands: the installer copies bin/* (swarm-status, swarm-abort, swarm-reap, pr-board) to the bin dir.
+It replaces a file that an earlier run installed, or that equals an older release of this repo (a stale
+copy). It never replaces another file (a local edit) without --force. Each replaced file gets a backup
+(<name>.bak-swarm-delegation-<time>). --uninstall removes the commands that are still unchanged.
 
 If you give no model flags and there is no models.json, the installer shows `opencode models` and asks.
 The installer checks the model refs that you give (--models, --models-file, --main-model,
@@ -54,6 +66,9 @@ USAGE
 
 dry_run=0
 uninstall=0
+check=0
+no_bin=0
+bin_dir=""
 force=0
 detect=1
 no_default_agent=0
@@ -76,6 +91,9 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=1 ;;
     --uninstall) uninstall=1 ;;
+    --check) check=1 ;;
+    --no-bin) no_bin=1 ;;
+    --bin-dir) need_value "$@"; bin_dir="$2"; shift ;;
     --force) force=1 ;;
     --no-detect) detect=0 ;;
     --no-default-agent) no_default_agent=1 ;;
@@ -112,9 +130,42 @@ else
   esac
 fi
 
+# The bin dir. With a custom config dir (tests, throwaway dirs) the commands are not installed unless a
+# bin dir is given, so a throwaway install never writes to the real ~/.local/bin.
+bin_note=""
+if [ "$no_bin" -eq 1 ]; then
+  bin_dir=""
+  bin_note="--no-bin"
+else
+  [ -n "$bin_dir" ] || bin_dir="${SWARM_BIN_DIR:-}"
+  if [ -z "$bin_dir" ]; then
+    default_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+    if [ -d "$default_cfg" ] && [ "$(cd -- "$default_cfg" && pwd -P)" = "$(if [ -d "$cfg_dir" ]; then cd -- "$cfg_dir" && pwd -P; else echo "$cfg_dir"; fi)" ]; then
+      bin_dir="${XDG_BIN_HOME:-$HOME/.local/bin}"
+    else
+      bin_note="not installed: the config dir is not the default one. Use --bin-dir DIR to install them."
+    fi
+  fi
+  case "$bin_dir" in
+    "" | /*) ;;
+    *) bin_dir="$PWD/$bin_dir" ;;
+  esac
+fi
+bin_args=()
+[ -n "$bin_dir" ] && bin_args+=(--bin-dir "$bin_dir")
+[ -n "$bin_note" ] && bin_args+=(--bin-note "$bin_note")
+
 py_flags=()
 if [ "$dry_run" -eq 1 ]; then py_flags+=(--dry-run); fi
 if [ "$force" -eq 1 ]; then py_flags+=(--force); fi
+
+if [ "$check" -eq 1 ]; then
+  if [ "$uninstall" -eq 1 ] || [ "$force" -eq 1 ] || [ -n "$models$models_file$main_model$orch_model" ]; then
+    echo "install.sh: --check only reads. Do not use it with --uninstall, --force or the model flags." >&2
+    exit 2
+  fi
+  exec python3 -I "$ROOT/lib/install.py" check --cfg "$cfg_dir" --src "$ROOT" ${bin_args[@]+"${bin_args[@]}"}
+fi
 
 if [ "$uninstall" -eq 1 ]; then
   exec python3 -I "$ROOT/lib/install.py" uninstall --cfg "$cfg_dir" ${py_flags[@]+"${py_flags[@]}"}
@@ -126,7 +177,7 @@ fi
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 
-args=(install --cfg "$cfg_dir" --src "$ROOT")
+args=(install --cfg "$cfg_dir" --src "$ROOT" ${bin_args[@]+"${bin_args[@]}"})
 [ -n "$models" ] && args+=(--models "$models")
 [ -n "$models_file" ] && args+=(--models-file "$models_file")
 [ "$no_default_agent" -eq 1 ] && args+=(--no-default-agent)
