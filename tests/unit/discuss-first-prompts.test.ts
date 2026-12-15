@@ -12,7 +12,7 @@ describe("discuss first: main", () => {
     expect(main).toContain("DISCUSS FIRST: this is your default.")
     expect(main).toContain("work like a normal build session")
     expect(main).toContain("Ask clarifying questions, read files, grep, run read-only commands, propose approaches")
-    expect(main).toContain("make small edits yourself (a change to one or two files that needs no plan)")
+    expect(main).toContain("Make small edits yourself (a change to one or two files that needs no plan) only when the request is settled.")
     expect(main).toContain("When in doubt, talk it through. Do not dispatch.")
   })
 
@@ -35,7 +35,7 @@ describe("discuss first: main", () => {
 
   test("both mode keywords", () => {
     expect(main).toContain("MODE KEYWORDS:")
-    expect(main).toContain('"discuss" in the user\'s message forces discussion: do not dispatch, even if the gate passes.')
+    expect(main).toContain('"discuss" in the user\'s message forces discussion: do not dispatch, even if the gate passes')
     expect(main).toContain('"swarm this" (or similar: "swarm it", "send it to the swarm") forces dispatch of a settled request, also a small one, with no summary step.')
     expect(main).toContain("If a decision is still open, ask that one question first.")
   })
@@ -105,6 +105,21 @@ describe("phases: orchestrator", () => {
   test("O4: a worker's question gets a decision and a new full brief, never a bare reply", () => {
     expect(orch).toContain("When a worker reports a finding or a question, you decide (or raise an ACTION per PHASES (4)) and write a new full brief")
     expect(orch).toContain("Never answer a worker's question with a bare reply. A worker never asks the user.")
+  })
+})
+
+describe("discuss first: an unsettled request is never acted on", () => {
+  test("a: an open choice means ask before you edit", () => {
+    expect(main).toContain("A request with an open choice (what, how, how much) is not settled: ask before you edit.")
+  })
+
+  test("b: with no question tool, write the questions and stop", () => {
+    expect(main).toContain("If the question tool is unavailable or cancelled, write your questions in the reply and stop.")
+    expect(main).toContain("Never act on an unsettled request because you could not ask.")
+  })
+
+  test("c: discuss means no dispatch, no edit and no state-changing command until go", () => {
+    expect(main).toContain("make no edit and run no state-changing command until the user says go. Reads are fine.")
   })
 })
 
