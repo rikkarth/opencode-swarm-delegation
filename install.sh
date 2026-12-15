@@ -135,7 +135,7 @@ fi
 bin_note=""
 if [ "$no_bin" -eq 1 ]; then
   bin_dir=""
-  bin_note="--no-bin"
+  bin_note="not installed: --no-bin"
 else
   [ -n "$bin_dir" ] || bin_dir="${SWARM_BIN_DIR:-}"
   if [ -z "$bin_dir" ]; then
