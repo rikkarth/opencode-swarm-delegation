@@ -394,7 +394,9 @@ export const stallText = (x: Stall, includeSnippets = true): string => {
   const tool = c.lastTool ? `${c.lastTool}${args ? " " + args : ""}` : "none"
   const body =
     `WATCHDOG: ${c.agent ?? "agent"} ${c.id} running ${x.elapsedMin} min, no PROGRESS/ACTION/result for ${x.silentMin} min, ` +
-    `idle ${x.idleMin} min, last tool ${tool}. Run swarm-status ${c.id}.`
+    `idle ${x.idleMin} min, last tool ${tool}. Run swarm-status ${c.id}. ` +
+    // `warnings` counts the messages already sent for this session; this one is the next.
+    `Warning ${Math.min(c.warnings + 1, MAX_WARNINGS)} of ${MAX_WARNINGS}.`
   return `<background-result kind="subagent" sessionID="${escapeXml(c.id)}" state="running" description="Watchdog">\n${escapeXml(body)}\n</background-result>`
 }
 

@@ -240,9 +240,19 @@ describe("swarm-watchdog message", () => {
     const lines = t.split("\n")
     expect(lines[0]).toBe('<background-result kind="subagent" sessionID="wrk" state="running" description="Watchdog">')
     expect(lines[1].startsWith("WATCHDOG: general wrk running 50 min, no PROGRESS/ACTION/result for 50 min, idle 30 min, last tool shell rm &lt;b&gt;")).toBe(true)
-    expect(lines[1]).toContain("&amp; &quot;x&quot;. Run swarm-status wrk.")
+    expect(lines[1]).toContain("&amp; &quot;x&quot;. Run swarm-status wrk. Warning 1 of 6.")
     expect(lines[2]).toBe("</background-result>")
     expect(t).not.toContain("<b>")
+  })
+
+  test("numbers the warning: the next one after those already sent, never above the cap", () => {
+    const st = tree()
+    for (const e of tool("wrk", "shell", { command: "ls" }, T0 + 20 * MIN)) applyEvent(st, e)
+    const x = findStalls(st, cfg, T0 + 50 * MIN).find((s) => s.child.id === "wrk")!
+    x.child.warnings = 2
+    expect(stallText(x)).toContain("Warning 3 of 6.")
+    x.child.warnings = 5
+    expect(stallText(x)).toContain("Warning 6 of 6.")
   })
 })
 
