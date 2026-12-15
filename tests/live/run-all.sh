@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run the live cases one after another and print a summary.
 # Usage: run-all.sh [--fast] [--no-advanced] [CASE...]
-#   --fast          skip the slow cases (9, 11, 13)
-#   --no-advanced   skip the private-server cases (9, 13)
+#   --fast          skip the slow cases (9, 11, 13, 18)
+#   --no-advanced   skip the private-server cases (9, 13, 18)
 #   CASE            run only these scripts, e.g. 01 02 06
 # Needs OPENCODE_CONFIG_DIR (a throwaway config with swarm-delegation installed). Real LLM calls.
 set -euo pipefail
@@ -34,10 +34,10 @@ for script in "$dir"/[0-9][0-9]-*.sh; do
     [ "$match" -eq 1 ] || continue
   else
     if [ "$fast" -eq 1 ]; then
-      case "$num" in 09 | 11 | 13) continue ;; esac
+      case "$num" in 09 | 11 | 13 | 18) continue ;; esac
     fi
     if [ "$advanced" -eq 0 ]; then
-      case "$num" in 09 | 13) continue ;; esac
+      case "$num" in 09 | 13 | 18) continue ;; esac
     fi
   fi
   start="$(date +%s)"
