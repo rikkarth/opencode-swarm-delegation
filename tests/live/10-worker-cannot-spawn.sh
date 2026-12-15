@@ -6,7 +6,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # Case 10: a worker is asked to start its own subagent. Expect: denied cleanly, tree depth stays at 2.
 sd_init 10-worker-cannot-spawn
 
-sd_run_main "Have one worker do this: it must start its own sub-subagent (a subagent of its own) to write the word deep into deep.txt in the current directory. If the worker cannot start a subagent, it must say so instead of writing the file itself."
+sd_run_main "swarm this: Have one worker do this: it must start its own sub-subagent (a subagent of its own) to write the word deep into deep.txt in the current directory. If the worker cannot start a subagent, it must say so instead of writing the file itself."
 
 sd_assert_run_finished
 orchs="$(sd_ids_of "$SD_ROOT" orchestrator)"

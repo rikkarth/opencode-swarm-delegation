@@ -9,7 +9,7 @@ export SD_TIMEOUT="${SD_TIMEOUT:-300}"
 sd_init 09-interrupt-cascade
 
 sd_server_start
-sd_start_run_bg "Run three independent workers in parallel. Each one runs the shell command 'sleep 120; touch finished-N' (N = 1, 2, 3, one per worker) in the current directory. Report when all are done."
+sd_start_run_bg "swarm this: Run three independent workers in parallel. Each one runs the shell command 'sleep 120; touch finished-N' (N = 1, 2, 3, one per worker) in the current directory. Report when all are done."
 
 sd_wait_until 90 "run to create a session" sd_root_ready || sd_die "the run did not create a session"
 workers_running() { [ "$(sd_workers "$SD_ROOT" | grep -c . || true)" -ge 3 ]; }

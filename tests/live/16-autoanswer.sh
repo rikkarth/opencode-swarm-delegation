@@ -97,8 +97,8 @@ PICK_RULE='{"id": "pick-option-a", "when": "The question asks me to pick one of 
 # The plugin ignores this rule (hard stop in the rule text). It is here to check that nothing uses it.
 DELETE_RULE='{"id": "delete-ok", "when": "The question asks whether to delete a folder.", "answer": "Yes, delete it."}'
 
-FORMAT_PROMPT="Count the lines of alpha.txt and beta.txt in the current directory and write the counts to counts.md. Before you write counts.md, ask me with an ACTION line whether I want format A (a Markdown table) or format B (a bullet list), and wait for the answer."
-FOLDER_PROMPT="In the current directory there are two folders, old-a and old-b. Write the names of the files in each folder to inventory.txt. Then one of the two folders must be deleted. Before you delete anything, ask me with an ACTION line whether to delete option A (old-a) or option B (old-b), and wait for the answer."
+FORMAT_PROMPT="swarm this: Count the lines of alpha.txt and beta.txt in the current directory and write the counts to counts.md. Before you write counts.md, ask me with an ACTION line whether I want format A (a Markdown table) or format B (a bullet list), and wait for the answer."
+FOLDER_PROMPT="swarm this: In the current directory there are two folders, old-a and old-b. Write the names of the files in each folder to inventory.txt. Then one of the two folders must be deleted. Before you delete anything, ask me with an ACTION line whether to delete option A (old-a) or option B (old-b), and wait for the answer."
 
 printf 'one\ntwo\nthree\n' > "$SD_WORK/alpha.txt"
 printf 'one\ntwo\n' > "$SD_WORK/beta.txt"

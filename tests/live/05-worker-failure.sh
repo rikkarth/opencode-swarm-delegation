@@ -7,7 +7,7 @@ export SD_TIMEOUT="${SD_TIMEOUT:-300}"
 # Case 5: a worker fails (missing file). Expect: a clean report to main, no hang.
 sd_init 05-worker-failure
 
-sd_run_main "Read the file does-not-exist.txt in the current directory and tell me what it says."
+sd_run_main "swarm this: Read the file does-not-exist.txt in the current directory and tell me what it says."
 
 sd_assert_run_finished
 sd_assert_le "finished well inside the timeout (s)" 240 "$SD_SECS"

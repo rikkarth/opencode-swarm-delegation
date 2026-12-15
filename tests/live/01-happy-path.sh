@@ -7,7 +7,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # Expect: main = one short acknowledgement + final; orchestrator never writes or runs shell itself.
 sd_init 01-happy-path
 
-sd_run_main "Create three files in the current directory, as three independent units of work: a.txt containing the word alpha, b.txt containing the word bravo, c.txt containing the word charlie. Then tell me when they exist."
+sd_run_main "swarm this: Create three files in the current directory, as three independent units of work: a.txt containing the word alpha, b.txt containing the word bravo, c.txt containing the word charlie. Then tell me when they exist."
 
 sd_assert_run_finished
 sd_assert_file "a.txt written" "$SD_WORK/a.txt"

@@ -12,7 +12,7 @@ sd_init 15-one-voice
 printf 'The harbour opens at six. Boats leave when the tide is high.\n' > "$SD_WORK/harbour.txt"
 printf 'The market sells bread, cheese and olives. It closes at noon.\n' > "$SD_WORK/market.txt"
 
-sd_run_main "Summarise harbour.txt into harbour-summary.txt and market.txt into market-summary.txt, one sentence each, as two independent units of work. Then tell me what the summaries say."
+sd_run_main "swarm this: Summarise harbour.txt into harbour-summary.txt and market.txt into market-summary.txt, one sentence each, as two independent units of work. Then tell me what the summaries say."
 
 sd_assert_run_finished
 sd_assert_file "harbour-summary.txt written" "$SD_WORK/harbour-summary.txt"

@@ -72,7 +72,7 @@ not_pairs() { grep . | grep -Fvx -f "$pairs_file" || true; }
 sd_server_start
 
 # --- A: through main
-sd_start_run_bg "Write the word ok into ok.txt in the current directory."
+sd_start_run_bg "swarm this: Write the word ok into ok.txt in the current directory."
 sd_wait_until 90 "run to create a session" sd_root_ready || sd_die "the run did not create a session"
 orch_ready() { [ -n "$(sd_ids_of "$SD_ROOT" orchestrator | head -n1)" ] && [ -n "$(sd_request_models "$(sd_ids_of "$SD_ROOT" orchestrator | head -n1)")" ]; }
 sd_wait_until 180 "an orchestrator request" orch_ready || sd_die "no orchestrator request"

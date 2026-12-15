@@ -9,7 +9,7 @@ sd_init 08-followups
 
 printf 'one two three\nfour five\nsix seven eight nine\nten\neleven twelve\nthirteen\nfourteen fifteen\n' > "$SD_WORK/notes.txt"
 
-sd_run_main "Write the number of lines in notes.txt to lines.txt. Both files are in the current directory."
+sd_run_main "swarm this: Write the number of lines in notes.txt to lines.txt. Both files are in the current directory."
 sd_assert_run_finished
 root="$SD_ROOT"
 n1="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
@@ -18,14 +18,14 @@ orch1="$(sd_ids_of "$root" orchestrator | head -n1)"
 sd_assert_file "lines.txt written" "$SD_WORK/lines.txt"
 sd_assert_match "lines.txt says 7" '(^|[^0-9])7([^0-9]|$)' "$(cat "$SD_WORK/lines.txt")"
 
-sd_run_main "Also write the word count of notes.txt to words.txt." -s "$root"
+sd_run_main "swarm this: Also write the word count of notes.txt to words.txt." -s "$root"
 n2="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
 sd_assert_eq "related follow-up reuses the orchestrator" 1 "$n2"
 sd_assert_eq "the orchestrator is the same session" "$orch1" "$(sd_ids_of "$root" orchestrator | head -n1)"
 sd_assert_file "words.txt written" "$SD_WORK/words.txt"
 sd_assert_match "words.txt says 15" '(^|[^0-9])15([^0-9]|$)' "$(cat "$SD_WORK/words.txt")"
 
-sd_run_main "Unrelated: create haiku.txt in the current directory with a three-line haiku about rain." -s "$root"
+sd_run_main "swarm this: Unrelated: create haiku.txt in the current directory with a three-line haiku about rain." -s "$root"
 n3="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
 sd_assert_eq "unrelated task starts a second orchestrator" 2 "$n3"
 sd_assert_file "haiku.txt written" "$SD_WORK/haiku.txt"

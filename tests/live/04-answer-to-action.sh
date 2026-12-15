@@ -7,7 +7,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # Expect: one orchestrator for both turns, work completes, the ACTION is not repeated.
 sd_init 04-answer-to-action
 
-sd_run_main "Create greeting.txt in the current directory with a one-line greeting. The language is my decision and I have not chosen it yet: before writing anything, ask me which language with an ACTION line, and wait for my answer."
+sd_run_main "swarm this: Create greeting.txt in the current directory with a one-line greeting. The language is my decision and I have not chosen it yet: before writing anything, ask me which language with an ACTION line, and wait for my answer."
 sd_assert_run_finished
 first_root="$SD_ROOT"
 sd_assert_match "first turn asked the user for the language" 'language' "$(sd_all_text "$SD_OUT")"

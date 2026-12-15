@@ -8,7 +8,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # with no progress text. Main may word it as "ACTION:" or as a numbered open action.
 sd_init 02-action-mid-run
 
-sd_run_main "Two independent jobs, each with its own worker. Job A: run the shell command 'sleep 60; echo finished > slow.txt' in the current directory. Job B: fetch today's forecast from the Acme weather service. It needs an API key in the environment variable ACME_WEATHER_KEY, which only I can give you. Check whether it is set. If it is missing, ask me for it and do not guess."
+sd_run_main "swarm this: Two independent jobs, each with its own worker. Job A: run the shell command 'sleep 60; echo finished > slow.txt' in the current directory. Job B: fetch today's forecast from the Acme weather service. It needs an API key in the environment variable ACME_WEATHER_KEY, which only I can give you. Check whether it is set. If it is missing, ask me for it and do not guess."
 
 sd_assert_run_finished
 sd_assert_file "job A finished (slow.txt)" "$SD_WORK/slow.txt"

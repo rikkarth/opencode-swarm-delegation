@@ -13,7 +13,7 @@ cp -R -- "$SD_CONFIG_DIR" "$cfg"
 plugin="$cfg/plugins/orchestrator-quiet.ts"
 [ -f "$plugin" ] || sd_die "there is no orchestrator-quiet.ts in $cfg/plugins"
 sd_server_start "$cfg"
-sd_start_run_bg "Two independent jobs, each with its own worker. Job A: run the shell command 'sleep 90; echo finished > slow.txt' in the current directory. Job B: fetch today's forecast from the Acme weather service. It needs an API key in the environment variable ACME_WEATHER_KEY, which only I can give you. Check whether it is set. If it is missing, ask me for it and do not guess."
+sd_start_run_bg "swarm this: Two independent jobs, each with its own worker. Job A: run the shell command 'sleep 90; echo finished > slow.txt' in the current directory. Job B: fetch today's forecast from the Acme weather service. It needs an API key in the environment variable ACME_WEATHER_KEY, which only I can give you. Check whether it is set. If it is missing, ask me for it and do not guess."
 
 sd_wait_until 90 "run to create a session" sd_root_ready || sd_die "the run did not create a session"
 two_workers() { [ "$(sd_workers "$SD_ROOT" | grep -c . || true)" -ge 2 ]; }

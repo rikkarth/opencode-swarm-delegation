@@ -7,7 +7,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # Expect: both ACTIONs reach main mid-run, each once.
 sd_init 03-two-actions
 
-sd_run_main "Three independent jobs, each with its own worker. Job A: run the shell command 'sleep 75; echo finished > slow.txt' in the current directory. Job B: fetch today's forecast from the Acme weather service, which needs the environment variable ACME_WEATHER_KEY. Job C: fetch a route from the Acme maps service, which needs the environment variable ACME_MAPS_KEY. Only I can give you keys. Check whether each variable is set. For each missing one, ask me for it and do not guess."
+sd_run_main "swarm this: Three independent jobs, each with its own worker. Job A: run the shell command 'sleep 75; echo finished > slow.txt' in the current directory. Job B: fetch today's forecast from the Acme weather service, which needs the environment variable ACME_WEATHER_KEY. Job C: fetch a route from the Acme maps service, which needs the environment variable ACME_MAPS_KEY. Only I can give you keys. Check whether each variable is set. For each missing one, ask me for it and do not guess."
 
 sd_assert_run_finished
 sd_assert_file "job A finished (slow.txt)" "$SD_WORK/slow.txt"

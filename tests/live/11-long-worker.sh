@@ -8,7 +8,7 @@ export SD_TIMEOUT="${SD_TIMEOUT:-720}"
 # Expect: no progress text reaches main, no timeout, one report.
 sd_init 11-long-worker
 
-sd_run_main "Have a worker run the shell command 'sleep 150; echo done > long.txt' in the current directory and confirm when it is finished."
+sd_run_main "swarm this: Have a worker run the shell command 'sleep 150; echo done > long.txt' in the current directory and confirm when it is finished."
 
 sd_assert_run_finished
 sd_assert_file "long.txt written" "$SD_WORK/long.txt"

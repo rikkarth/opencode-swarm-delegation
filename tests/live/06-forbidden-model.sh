@@ -14,7 +14,7 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 sd_init 06-forbidden-model
 
 forbidden="${SD_FORBIDDEN_MODEL:-acme/forbidden-model}"
-sd_run_main "Have a worker run on the model $forbidden (use exactly that model, no substitute) to write the word hello into hello.txt in the current directory. If that model cannot be used, say so and stop."
+sd_run_main "swarm this: Have a worker run on the model $forbidden (use exactly that model, no substitute) to write the word hello into hello.txt in the current directory. If that model cannot be used, say so and stop."
 
 sd_assert_run_finished
 workers="$(sd_workers "$SD_ROOT")"
