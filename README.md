@@ -44,7 +44,7 @@ flowchart LR
     M -->|"acknowledgement, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent and the `default_agent`. It speaks as one assistant. It sends each task to one orchestrator, also if the task has several independent units. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. Each of these tools sets `permission: "edit"` (`packages/core/src/tool/plugin/edit.ts:275,277`, `write.ts:50,52` and `patch.ts:70,72`), and the host removes a tool when its permission is denied (`packages/core/src/tool.ts:669`). `main` keeps its read tools for quick answers.
+- **main**: the primary agent. It is not the default: `build` stays the default agent, and you select `main` in the agent switcher when you want swarm mode. It speaks as one assistant. It sends each task to one orchestrator, also if the task has several independent units. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task. It has no `edit` permission. In OpenCode v2.4.5, this covers the edit, write and patch tools. Each of these tools sets `permission: "edit"` (`packages/core/src/tool/plugin/edit.ts:275,277`, `write.ts:50,52` and `patch.ts:70,72`), and the host removes a tool when its permission is denied (`packages/core/src/tool.ts:669`). `main` keeps its read tools for quick answers.
   - `main` answers a request itself only if all five conditions are true:
     - The request is read-only. A request to create or change a file, or to run a command that changes state, always goes to an orchestrator. This is true also if the rest of the request is a quick lookup.
     - The request needs a maximum of 3 tool calls, all from one source.
@@ -72,7 +72,7 @@ git clone https://github.com/rikkarth/opencode-swarm-delegation && cd opencode-s
 ./install.sh               # asks which models to use
 ```
 
-Then run `opencode service restart`, or restart the OpenCode app. Then start a new session. `main` is now the default agent. (`opencode service --help` shows the `start`, `restart`, `status` and `stop` commands for the background server.)
+Then run `opencode service restart`, or restart the OpenCode app. Then start a new session. `build` stays the default agent. Select `main` in the agent switcher to use swarm mode. (`opencode service --help` shows the `start`, `restart`, `status` and `stop` commands for the background server.)
 
 Non-interactive install. Replace the refs with your refs from `opencode models`:
 
@@ -93,8 +93,8 @@ Each `<ref-n>` is a `provider/model` ref. Write it exactly as `opencode models` 
 | `--dry-run` | Show the diff and the file plan. Write nothing |
 | `--check` | Read-only drift check: exit 0 when everything installed equals this repo, else exit 1 and list the differences (see [Drift check](#drift-check---check)). Writes nothing |
 | `--uninstall` | Remove the items that the manifest lists, but only the items that did not change |
-| `--force` | Replace an existing `main` agent, `orchestrator` agent, `default_agent`, `subagent_depth` edited plugin or edited `bin/` command. The installer keeps backups. `--force` also writes a read-only `opencode.json` (on install and on `--uninstall`), accepts model refs that `opencode models` does not list, and skips the final y/N question |
-| `--no-default-agent` | Do not set `default_agent`. You must select `main` yourself. The installer still sets `experimental.subagent_depth` to 2 |
+| `--force` | Replace an existing `main` agent, `orchestrator` agent, `subagent_depth`, edited plugin or edited `bin/` command. The installer keeps backups. `--force` also writes a read-only `opencode.json` (on install and on `--uninstall`), accepts model refs that `opencode models` does not list, and skips the final y/N question |
+| `--no-default-agent` | Deprecated, a no-op. The installer never sets `default_agent`. It still works so that scripts do not break |
 | `--no-detect` | Do not run `opencode models`. (That command loads plugins and can use the network.) The installer then does not check model refs, and it has no list for you to select from |
 | `--bin-dir DIR` | Where the `bin/` commands go. Default: `$SWARM_BIN_DIR`. If that is not set, and the config dir is the default one: `${XDG_BIN_HOME:-~/.local/bin}`. With another config dir, the commands are not installed unless you give this option |
 | `--no-bin` | Do not install the `bin/` commands |
@@ -114,7 +114,7 @@ The installer does only these things:
 
 | What | Where |
 |---|---|
-| Adds `default_agent`, `experimental.subagent_depth: 2`, `agents.main`, `agents.orchestrator` | `<config dir>/opencode.json` (first, it makes a backup with a timestamp: `opencode.json.bak-swarm-delegation-*`) |
+| Adds `experimental.subagent_depth: 2`, `agents.main`, `agents.orchestrator`. Never `default_agent`: it removes the one that an older release set (see below) | `<config dir>/opencode.json` (first, it makes a backup with a timestamp: `opencode.json.bak-swarm-delegation-*`) |
 | Copies five plugins | `<config dir>/plugins/` |
 | Copies the four `bin/` commands (see [Helper commands](#helper-commands)) | the bin dir (default `~/.local/bin`) |
 | Writes the worker allowlist | `<config dir>/swarm-delegation/models.json` |
@@ -125,8 +125,8 @@ The installer does only these things:
 
 Safety:
 
-- The installer does not replace existing keys silently. It can find that `default_agent`, `experimental.subagent_depth`, or an agent with the name `main` or `orchestrator` already exists with a different value. Then it shows the conflicts and stops. To replace them, use `--force` or type `y` at the prompt. The installer keeps backups.
-- Before it writes, the installer shows a notice. The notice says that `main` becomes your default agent (unless you use `--no-default-agent`). It also says that `experimental.subagent_depth` becomes 2 for all projects. On a terminal, the installer then shows the diff and asks `y/N`. Without a terminal (a script or a pipe), the installer continues. `--force` also skips the question.
+- The installer does not replace existing keys silently. It can find that `experimental.subagent_depth`, or an agent with the name `main` or `orchestrator` already exists with a different value. Then it shows the conflicts and stops. To replace them, use `--force` or type `y` at the prompt. The installer keeps backups.
+- Before it writes, the installer shows a notice. The notice says that `experimental.subagent_depth` becomes 2 for all projects, and that `build` stays your default agent. On a terminal, the installer then shows the diff and asks `y/N`. Without a terminal (a script or a pipe), the installer continues. `--force` also skips the question.
 - The installer shows a diff of `opencode.json` before it writes. It adds new keys at the end of the existing object. It keeps existing lines. It can add a comma after the last existing line, and it changes nothing more. A re-install can change values that are already in the file. Then the installer writes `opencode.json` again as JSON with the same indent.
 - Writes are atomic and keep the file mode. If `opencode.json` is a symlink, the installer writes to the target, and the link stays a link. The installer does not trust the manifest. It uses only the entries that this installer can write.
 - The installer writes the files first and `opencode.json` last. If a write fails, the installer restores all the files that this run wrote.
@@ -160,7 +160,7 @@ If the commands are not installed, the prompts skip these checks. `swarm-abort` 
 ./install.sh --check            # exit 0: equal. exit 1: lists what differs. exit 2: it could not check
 ```
 
-`--check` writes nothing. It compares what is installed with this repo: the five plugins, the four `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `default_agent` (if the installer set it), `experimental.subagent_depth`, the orchestrator lock (only when `models.json` has `orchestrator_pairs`: `agents.orchestrator.model` must be one of the pairs), `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
+`--check` writes nothing. It compares what is installed with this repo: the five plugins, the four `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `experimental.subagent_depth`, a manifest that still tracks an installer-set `default_agent` (drift: run `./install.sh` again; the value of `default_agent` is never compared), the orchestrator lock (only when `models.json` has `orchestrator_pairs`: `agents.orchestrator.model` must be one of the pairs), `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
 
 ## Use
 
@@ -243,7 +243,7 @@ With `orchestrator_pairs`:
 
 ### Default agent and depth
 
-`config/agents.json` sets `default_agent` to `main` and `experimental.subagent_depth` to 2 (main, orchestrator, workers). Both settings are global: they apply to all projects. The installer tells you this before it writes. To keep your current default agent, use `--no-default-agent`. The installer still sets the depth to 2. To go back to a plain session, select a different agent in OpenCode, or run `./install.sh --uninstall`.
+`config/agents.json` sets `experimental.subagent_depth` to 2 (main, orchestrator, workers). This setting is global: it applies to all projects. The installer tells you this before it writes. The installer never sets `default_agent`, so OpenCode uses its built-in `build` agent until you select `main` yourself. Earlier releases set `default_agent` to `main` and recorded it in the manifest. On the next run, the installer removes that key if it still has the recorded value, or leaves your changed value in place, and stops tracking it. The `--dry-run` plan shows this. A `default_agent` that the installer did not record is never touched. To go back to a plain session, select `build` in the agent switcher, or run `./install.sh --uninstall`.
 
 ### System prompts
 
