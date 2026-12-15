@@ -44,7 +44,7 @@ flowchart LR
     M -->|"acknowledgement, ACTIONs, final result"| U
 ```
 
-- **main**: the primary agent. It is not the default: `build` stays the default agent, and you select `main` in the agent switcher when you want swarm mode. It is an opt-in swarm mode that discusses first. It speaks as one assistant. By default it works like a normal build session: it asks questions, reads, runs read-only commands, proposes approaches and makes small edits itself (one or two files, no plan needed). It has no `edit` deny. It may start `explore` workers to feed the discussion. It does not start `general` workers.
+- **main**: the primary agent. It is not the default: `build` stays the default agent, and you select `main` in the agent switcher when you want swarm mode. It is an opt-in swarm mode that discusses first. It speaks as one assistant. By default it works like a normal build session: it asks questions, reads, runs read-only commands, proposes approaches and makes small edits itself when the request is settled (one or two files, no plan needed). A request with an open choice is not settled: it asks first, and if it cannot ask (no question tool), it writes the questions and stops. It has no `edit` deny. It may start `explore` workers to feed the discussion. It does not start `general` workers.
   - It sends work to an orchestrator only when all four checks of the dispatch gate hold:
     - The goal and the done-criteria are clear.
     - The approach is decided. If it depends on findings, `main` investigates first (its own reads, or `explore` workers), brings the findings back, and decides with you.
@@ -54,7 +54,7 @@ flowchart LR
   - When the plan is settled, `main` writes it as the brief: goal, decisions and why, units, done-criteria, repo and paths, constraints. It shows you a short summary before it sends, unless you said go or used "swarm this".
   - It sends all units of one task to one orchestrator. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task.
   - Phases: investigate, decide and implement are separate. `main` never sends "investigate and implement" when the approach depends on what is found. It gets the findings, decides (or asks you), then sends the implementation with the decisions stated as facts. A choice that changes your goal, scope or cost, or that cannot be undone, is yours.
-  - Modes: write "discuss" to force discussion (no dispatch, even if the gate passes). Write "swarm this" (or "swarm it", "send it to the swarm") to force dispatch of a settled request, also a small one, with no summary step. If a decision is still open, `main` asks that one question first.
+  - Modes: write "discuss" to force discussion (no dispatch, even if the gate passes, and no edit or state-changing command until you say go; reads are fine). Write "swarm this" (or "swarm it", "send it to the swarm") to force dispatch of a settled request, also a small one, with no summary step. If a decision is still open, `main` asks that one question first.
 - **orchestrator**: it has no edit tools and no shell tools. It starts one worker for each unit of work, in parallel. It starts the workers first: it does not read the inputs before it dispatches. It has no shell tool and does not run a command through `execute`: it dispatches a `general` worker, also if the task has one unit. It uses its own tools only for cheap checks after a worker reports: read, grep, glob and one read-only `execute` get call. It never does a unit itself, and it never tells `main` that it cannot write a file: it starts a `general` worker. It keeps investigate, decide and implement as separate briefs: if the approach depends on findings, it sends only investigate units first (`explore`, or a read-only `general`), decides, and then sends implement briefs that state what was decided and why. A worker that hits a question stops and reports it as a finding. A choice that changes your goal, scope or cost goes up as an ACTION. Then it reports one time. It starts each ACTION line exactly with `ACTION:`, without a number. The plugin does not match forms such as `ACTION 2:`. One ACTION is one line.
 - **workers**: the built-in `general` and `explore` subagents. The orchestrator selects their model and effort from your allowlist. Workers cannot start more subagents. `explore` does read-only search only. `general` does everything else: writes, repo changes, commands, research and multi-step work.
 
@@ -479,7 +479,7 @@ The live suite is in [tests/live](tests/live/README.md). It has one script for e
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 17 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 17 cases are 8 scripted (1, 2, 6, 7, 14, 15, 16 and 17) and 9 manual. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
+The table lists the 20 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 20 cases are 11 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19 and 20) and 9 manual. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
 
 | # | Case | Notes |
 |---|---|---|
@@ -501,8 +501,8 @@ The table lists the 17 cases. If a case failed during development, the note tell
 | 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
 | 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Scripted run: pass with `sonnet` as `main`, fail with `haiku` (OpenCode 2.5.1) |
 | 18 | Orchestrator lock | The orchestrator runs only on one of the three allowed pairs. Scripted run: pass (OpenCode 2.5.1) |
-| 19 | Discuss first | Part C (a settled request goes to the orchestrator) passes. Parts A and B fail in two runs: `main` makes the edit itself (see `tests/live/README.md`) |
-| 20 | Phases | The first worker only investigates, a later `general` worker implements. Scripted run: pass on the second run (OpenCode 2.5.1) |
+| 19 | Discuss first | An under-specified request gets a question and no edit; "discuss:" gets no file; a settled request is dispatched. Scripted run: pass in two runs (OpenCode 2.5.1) |
+| 20 | Phases | The first worker only investigates, a later `general` worker implements. Scripted run: pass (OpenCode 2.5.1) |
 
 ## Credits
 
