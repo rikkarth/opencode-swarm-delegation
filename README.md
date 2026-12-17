@@ -112,9 +112,10 @@ The installer does only these things:
 | What | Where |
 |---|---|
 | Adds `default_agent`, `experimental.subagent_depth: 2`, `agents.main`, `agents.orchestrator` | `<config dir>/opencode.json` (first, it makes a backup with a timestamp: `opencode.json.bak-swarm-delegation-*`) |
-| Copies four plugins | `<config dir>/plugins/` |
+| Copies five plugins | `<config dir>/plugins/` |
 | Writes the worker allowlist | `<config dir>/swarm-delegation/models.json` |
 | Writes the watchdog settings, if the file does not exist | `<config dir>/swarm-delegation/watchdog.json` |
+| Creates the auto-answer settings, if the file does not exist. It never replaces or removes this file (see [Auto-answer](#auto-answer-dry-run-first)) | `<config dir>/swarm-delegation/autoanswer.json` |
 | Records the items that it added | `<config dir>/swarm-delegation/manifest.json` |
 | Reads your local rules, if the file exists. It never writes this file (see [Local rules](#local-rules-swarm-delegationoverlayjson)) | `<config dir>/swarm-delegation/overlay.json` |
 
@@ -220,12 +221,100 @@ Use this optional file to add your own rules to the prompts of `main` and the or
 - If the file is not valid JSON, or a key or a value is incorrect, the installer stops with an error. It writes nothing.
 - The installer never writes or removes `overlay.json`, also not with `--force`. The manifest does not list it. `--uninstall` keeps it and tells you.
 
+### Auto-answer (dry-run first)
+
+Sometimes the orchestrator asks you a routine question with an `ACTION:` line, and you always give the same answer. Auto-answer lets `main` give that answer for you, from a rule that you wrote. Start in dry-run: in dry-run, `main` only shows the answer that it would send.
+
+The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
+
+```json
+{
+  "mode": "dry-run",
+  "rules": [
+    {
+      "id": "docs-stale-lines",
+      "when": "The orchestrator asks whether to also update stale lines in docs that it already changed in this task.",
+      "answer": "Yes, fix them in the same change.",
+      "note": "Optional. A note for you."
+    }
+  ],
+  "examples": []
+}
+```
+
+- `mode` has one of three values:
+  - `off`: `main` never answers for you. This is also the mode when the file is missing.
+  - `dry-run`: `main` shows the ACTION as usual and adds one line: `I would answer: <answer> (rule <id>)`. `main` sends nothing. The task waits for you.
+  - `auto`: `main` sends the answer to the orchestrator that asked, as for an answer from you. Then `main` tells you in one line: `I answered <subject> for you: <answer>`.
+- Each rule has an `id` (letters, digits, `_`, `.` and `-`), a `when` text and an `answer` text. The `note` is optional. `main` compares the ACTION with the `when` text. The model of `main` decides if a rule matches. Code does not.
+- The plugin never uses the `examples` list. It also ignores a rule with `"example": true`. To use an example, copy it to `rules`.
+- If the file is missing, the installer creates it: mode `dry-run`, no active rules, and two example rules. The installer never replaces or removes the file, also not with `--force` or `--uninstall`.
+- The installer stops with an error and writes nothing if the file is not valid JSON, has an unknown `mode`, or has `rules` that is not a list.
+- The `autoanswer` plugin reads the file at each request. A change applies at once. You do not run the installer again.
+
+`main` answers for you only if ALL of these conditions are true:
+
+1. A rule that you wrote matches the ACTION.
+2. The ACTION has one clear answer.
+3. The question is unambiguous.
+4. The answer is reversible and has a low impact.
+
+**Hard stop.** `main` never answers for you about these items, whatever a rule says:
+
+- production or deploys
+- deleting or overwriting data
+- merges or pushes to main
+- spending money
+- sending email or messages
+- credentials, keys or secrets
+- permission grants
+- anything irreversible
+- anything about a person outside the team
+
+The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enforces it in code, with a keyword list for each item:
+
+- The plugin ignores a rule whose `when` text or `answer` text matches a hard-stop item. It writes a warning to the server log. The installer shows the same warning.
+- In mode `auto`, the plugin checks each answer call of `main` before the call runs. It refuses the call in these cases:
+  - The mode is not `auto`.
+  - The rule is not active.
+  - The answer is not the `answer` text of the rule.
+  - The ACTION or the answer matches a hard-stop item.
+  - The ACTION already has an answer.
+
+  After a refusal, `main` shows the ACTION to you.
+- The keyword lists are broad. A false match only means that you get the question.
+
+**How `main` gets the settings.** An ACTION reaches `main` in a report from the orchestrator. The plugin adds the settings to each report that has an `ACTION:` line: the mode, the active rules and the steps to follow. The plugin adds them only to the request to the model. This text is not in the transcript, and you do not see it. In mode `off`, the plugin adds nothing.
+
+**The log.** The plugin writes each decision to `<config dir>/swarm-delegation/autoanswer.log.jsonl` (mode 0600), one JSON object for each line:
+
+```json
+{"ts": "2026-01-01T10:00:00.000Z", "mode": "dry-run", "rule": "docs-stale-lines", "action": "ACTION: ...", "answer": "Yes, fix them in the same change.", "sent": false, "key": "3f1c..."}
+```
+
+- `action` is one line, with a maximum of 300 characters. The plugin masks obvious secrets first, with the same masking as the watchdog.
+- `sent` is `true` only for an answer that the plugin let through in mode `auto`. A refused call has `"sent": false` and a `reason`.
+- In dry-run, the plugin writes a record when `main` writes its `I would answer: <answer> (rule <id>)` line.
+- `key` is a hash of the ACTION and the session that asked. The log contains no session ID.
+- `--uninstall` keeps the log and tells you.
+
+**Trust ladder.**
+
+1. Keep the mode `dry-run`. Work as usual.
+2. Read the `I would answer` lines and the log. Make sure that each proposed answer is the answer that you gave.
+3. Add rules for the routine questions that you see often. Write each `when` text for one narrow question.
+4. When the log shows only correct answers for your rules, set the mode to `auto`.
+5. Read the log from time to time. To stop auto-answers at once, set the mode to `dry-run` or `off`.
+
+The idea comes from Director by David Ondrej (https://github.com/davidondrej/cloudroom). This project is not affiliated with it.
+
 ### Files
 
 | Path | Purpose |
 |---|---|
 | `config/agents.json` | The fragment that the installer merges into `opencode.json`. Placeholders: `{{MAIN_MODEL}}`, `{{ORCHESTRATOR_MODEL}}` (an empty value removes the `model` key, and the agent then uses your default model), `{{MODEL_MENU}}` |
 | `config/models.example.json` | The allowlist template (the `provider-a` and `provider-b` refs are placeholders) |
+| `plugins/autoanswer.ts` | Gives `main` the auto-answer settings with each ACTION. Checks and logs each auto-answer. Refuses hard-stop items |
 | `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist |
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
@@ -234,7 +323,7 @@ Use this optional file to add your own rules to the prompts of `main` and the or
 | `install.sh`, `lib/install.py` | The installer |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit |
-| `tests/live/` | The live suite: 15 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 16 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -248,10 +337,11 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 - **Hold on the orchestrator.** Each report wakes the parent. `core/src/session/runner/llm.ts:200` runs the `experimental.idle` hook immediately before a session goes idle. `orchestrator-quiet` waits in this hook while workers run. Thus, progress lines do not wake `main`.
 - **Interrupts.** A user interrupt stops only the session that it names. `subagent-cascade` finds all the descendants and stops them too. In core, an interrupt of an idle session does nothing (`core/src/session/execution.ts:112-118`). Thus, nothing occurs for an idle `main`.
 
-### The four plugins
+### The five plugins
 
 | Plugin | Hook | Job |
 |---|---|---|
+| `autoanswer.ts` | session `context`, tool `execute.before`, event `session.text.ended` | Add the auto-answer settings to each ACTION report in the request of `main`. Check and log each auto-answer call. Log each dry-run line. |
 | `model-allowlist.ts` | tool `execute.before` | Reject worker calls that use a model or effort that is not allowed. |
 | `orchestrator-quiet.ts` | session `experimental.idle` | Hold progress while workers run. Send each new ACTION to `main` one time. |
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
@@ -306,22 +396,26 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 - **The one-pager is an HTML file that you download.** GitHub shows its source, not the page. Download `docs/one-pager.html` and open it in a browser.
 - **The prompt menu can become old.** An edit to `models.json` changes the allowlist immediately. The menu in the orchestrator prompt changes only when you run the installer again.
 - **OpenCode internals can change.** The source references in this file are for v2.4.5.
+- **Auto-answer: the match is a model decision.** The model of `main` decides if a rule matches an ACTION. Code checks only the mode, the rule id, the answer text, the hard-stop keywords and one answer for each ACTION. A rule with a broad `when` text can match a question that you did not mean. Start in dry-run and read the log.
+- **Auto-answer: the dry-run log needs the exact line.** The plugin logs a dry-run decision only when `main` writes `I would answer: <answer> (rule <id>)`. If `main` writes the line in a different form, the log has no record for it.
+- **Auto-answer: `sent` is written before the call runs.** The plugin writes `"sent": true` when it lets the call through. If the call fails after that, the record still says `true`.
+- **Auto-answer: the answer call is visible as tool input.** The prompt of the call is `AUTO-ANSWER rule <id>: <answer>`. A tool view in the TUI can show it.
 
 ## Tests
 
 ```sh
-bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade
+bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade, watchdog, auto-answer
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
-bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay
+bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay, auto-answer
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
-tests/live/run-all.sh          # 15 live cases, real LLM calls (see below)
+tests/live/run-all.sh          # 16 live cases, real LLM calls (see below)
 ```
 
 The live suite is in [tests/live](tests/live/README.md). It has one script for each case, a shared helper library, a runner, and a README with the requirements and the cost. It makes real LLM calls with `--auto` (approximately 1 to 4 minutes for each case). Thus, use a throwaway `OPENCODE_CONFIG_DIR`. The scripts refuse your real config, unless you set `SD_ALLOW_REAL_CONFIG=1`.
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 15 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the six cases that we ran again with the packaged scripts. The 15 cases are 6 scripted (1, 2, 6, 7, 14 and 15) and 9 manual.
+The table lists the 16 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 16 cases are 7 scripted (1, 2, 6, 7, 14, 15 and 16) and 9 manual.
 
 | # | Case | Notes |
 |---|---|---|
@@ -340,10 +434,12 @@ The table lists the 15 cases. If a case failed during development, the note tell
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
 | 14 | Quick read-only lookup | `main` answers in one message with a maximum of 3 tool calls, and starts no orchestrator. Scripted run: pass |
 | 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
+| 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
 
 ## Credits
 
 - A main and orchestrator setup that Ryan Vogel showed in a video gave the idea for this project. This project is independent. Ryan Vogel and the OpenCode team did not make it and do not endorse it.
+- The idea for auto-answer comes from Director by David Ondrej (https://github.com/davidondrej/cloudroom). This project is not affiliated with it.
 - Built on [OpenCode](https://opencode.ai).
 
 ## License

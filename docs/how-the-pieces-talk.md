@@ -24,6 +24,22 @@ sequenceDiagram
     O->>W: follow-up with the worker sessionID
 ```
 
+With auto-answer in mode `auto`, a rule answers a routine ACTION, and `main` does not wait for you:
+
+```mermaid
+sequenceDiagram
+    participant U as You
+    participant M as main
+    participant A as autoanswer plugin
+    participant O as orchestrator
+    O-->>M: report with an ACTION
+    A-->>M: settings added to the report (request only)
+    M->>A: AUTO-ANSWER rule id: answer
+    A->>A: check mode, rule, answer, hard stop, one answer per ACTION, then log
+    A->>O: the call goes through, same sessionID
+    M-->>U: I answered ... for you: ...
+```
+
 ## Steps
 
 1. **Acknowledgement.** `main` sends the task to ONE orchestrator, also if the task has several independent units. The orchestrator divides the units between workers. If one request has unrelated tasks, `main` sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task. Then `main` sends you one short line ("On it."). It sends the same kind of line after you answer an open action. It does not repeat the task, the plan or the models, and it does not name a worker.
@@ -49,8 +65,12 @@ sequenceDiagram
 5. **Final report.** When all workers are done, the orchestrator checks their claims with cheap reads. Then it sends one short report. `main` makes a brief summary from it: what was done, where, and if it is committed or pushed. `main` writes it as its own work, in the first person ("I checked ..."). It does not name the orchestrator, a worker or a session ID. The orchestrator writes the report so that `main` can do this: it states what it checked and the evidence, and not who did which part. `main` names who did the work only if you ask how it did the work. It never writes a session ID, also then. If a step failed, `main` says what failed (for example "missing.txt does not exist"). If it could not check a result, it writes "I could not verify X". It never says who failed, unless you ask how it did the work.
 
    **More than one orchestrator.** Only completed results wait. If one request went to more than one orchestrator, `main` writes no result until each orchestrator has completed, failed or been stopped. Then it writes ONE result for all of them. An ACTION from any of them is still relayed at once (step 3).
-6. **Follow-ups.** `main` keeps the `sessionID` of the orchestrator. It sends related follow-ups and ACTION answers to the same session. The orchestrator does the same with the `sessionID` of each worker. An unrelated task starts a new orchestrator.
-7. **Interrupt.** In core, when you stop the orchestrator, only that session stops. `subagent-cascade` listens for `session.execution.interrupted` with the reason `user`. Then it does these steps:
+6. **Auto-answer.** This step is optional. The file `swarm-delegation/autoanswer.json` sets the mode (`off`, `dry-run` or `auto`) and the rules that you wrote. A missing file means `off`. In each request of `main`, the `autoanswer` plugin adds the mode and the active rules to each report that has an `ACTION:` line. This text is not in the transcript. The model of `main` decides if a rule matches the ACTION. It never answers an ACTION that is about a hard-stop item (production or deploys, deleting or overwriting data, merges or pushes to main, spending money, sending email or messages, credentials, keys or secrets, permission grants, anything irreversible, anything about a person outside the team).
+   - In `dry-run`, `main` relays the ACTION as usual and adds one line: `I would answer: <answer> (rule <id>)`. It sends nothing. The plugin reads that line and writes a log record with `"sent": false`.
+   - In `auto`, `main` calls the subagent tool with the sessionID of the orchestrator that asked. The prompt is `AUTO-ANSWER rule <id>: <answer>`. The plugin checks the call before it runs, and refuses it if a check fails. If the call goes through, the plugin writes a log record with `"sent": true`. `main` then writes one line: `I answered <subject> for you: <answer>`. The orchestrator uses the answer as an answer from you.
+   - The log is `swarm-delegation/autoanswer.log.jsonl`. It contains no session ID.
+7. **Follow-ups.** `main` keeps the `sessionID` of the orchestrator. It sends related follow-ups and ACTION answers to the same session. The orchestrator does the same with the `sessionID` of each worker. An unrelated task starts a new orchestrator.
+8. **Interrupt.** In core, when you stop the orchestrator, only that session stops. `subagent-cascade` listens for `session.execution.interrupted` with the reason `user`. Then it does these steps:
    1. It stops each descendant (only the children whose `parentID` matches).
    2. It waits a maximum of 2 s for their cancelled reports.
    3. It interrupts the orchestrator one more time, but only if one of those reports woke the orchestrator and no user message came after it.
@@ -61,6 +81,7 @@ sequenceDiagram
 
 | Plugin | Hook | When it fires | Effect |
 |---|---|---|---|
+| `autoanswer` | session `context`, tool `execute.before`, event `session.text.ended` | Before each request of `main`; before each subagent call of `main`; after each text of `main` | Adds the auto-answer settings to each ACTION report in the request. Refuses an `AUTO-ANSWER` call that fails a check, and logs each call. Logs each `I would answer` line. Ignores rules that match a hard-stop item. |
 | `model-allowlist` | tool `execute.before` | Before each subagent tool call | Throws an error if the model or effort is not allowed, or if a required model is missing. Fails closed: a model that is not a string, a missing agent id, or a host without the hook API does not let a call through. The error lists the allowed refs. |
 | `orchestrator-quiet` | session `experimental.idle` | When an orchestrator session is about to go idle | Waits while its workers run. Sends new ACTION lines to `main` as a synthetic message, with the text XML-escaped. |
 | `subagent-cascade` | event `session.execution.interrupted` | When a user interrupt stops a session | Interrupts all descendants, recursively. |
