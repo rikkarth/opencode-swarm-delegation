@@ -1246,7 +1246,7 @@ def cmd_uninstall(args):
     if os.path.lexists(overlay_path):
         say(f"  kept: {MANIFEST_DIR}/{OVERLAY_FILE} is your local overlay. The installer does not remove it.")
     if os.path.lexists(os.path.join(cfg, MANIFEST_DIR, AUTOANSWER_FILE)):
-        say(f"  kept: {MANIFEST_DIR}/{AUTOANSWER_FILE} holds your auto-answer settings. The installer does not remove it.")
+        say(f"  kept: {MANIFEST_DIR}/{AUTOANSWER_FILE}, because it holds your rules. Delete it yourself if you do not want it.")
     if os.path.lexists(os.path.join(cfg, MANIFEST_DIR, AUTOANSWER_LOG)):
         say(f"  kept: {MANIFEST_DIR}/{AUTOANSWER_LOG} is the auto-answer log. The installer does not remove it.")
 

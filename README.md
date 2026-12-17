@@ -130,6 +130,7 @@ Safety:
 - If nothing changed, a second run changes nothing. A second run with a new model list updates only the files and agents that the installer installed.
 - The installer refuses `opencode.jsonc` and an `opencode.json` with comments. It does not write them. Merge `config/agents.json` manually and fill its placeholders (see [Files](#files)).
 - `--uninstall` removes only the items that the manifest lists, and only the items that did not change. If you edited a key or an agent after the install, `--uninstall` keeps it and tells you. If nobody edited `opencode.json` after the first install, `--uninstall` restores it byte for byte from the first backup. `--uninstall` keeps all backups (`*.bak-swarm-delegation-*`).
+- Uninstall keeps `swarm-delegation/autoanswer.json`, because it holds your rules. Delete it yourself if you do not want it.
 - The installer does not read secrets. It does not change MCP config, providers or other plugins.
 
 ### Helper commands

@@ -361,7 +361,7 @@ grep -q '(mode auto, active rules: 0)' <<< "$out" || fail "the hard-stop rule co
 cp -- "$c/swarm-delegation/autoanswer.json" "$work/aa-edited.json"
 printf '{"rule": "fmt", "sent": false}\n' > "$c/swarm-delegation/autoanswer.log.jsonl"
 out="$("$inst" --config-dir "$c" --uninstall)"
-grep -q 'autoanswer.json holds your auto-answer settings. The installer does not remove it.' <<< "$out" || fail "uninstall did not tell that it kept autoanswer.json: $out"
+grep -q 'kept: swarm-delegation/autoanswer.json, because it holds your rules. Delete it yourself if you do not want it.' <<< "$out" || fail "uninstall did not tell that it kept autoanswer.json: $out"
 grep -q 'autoanswer.log.jsonl is the auto-answer log. The installer does not remove it.' <<< "$out" || fail "uninstall did not tell that it kept the log: $out"
 cmp -s -- "$c/swarm-delegation/autoanswer.json" "$work/aa-edited.json" || fail "uninstall changed or removed autoanswer.json"
 [ -s "$c/swarm-delegation/autoanswer.log.jsonl" ] || fail "uninstall removed the log"
