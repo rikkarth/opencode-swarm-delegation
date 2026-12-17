@@ -437,7 +437,9 @@ describe("setup", () => {
         },
       },
     }
-    await AutoAnswer.setup(ctx)
+    const dispose = await AutoAnswer.setup(ctx)
     expect(hooks).toEqual(["session.context", "tool.execute.before", "event.session.text.ended"])
+    expect(typeof dispose).toBe("function") // the host calls it when the plugin unloads
+    ;(dispose as () => void)()
   })
 })

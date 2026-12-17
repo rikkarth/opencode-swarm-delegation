@@ -36,7 +36,13 @@
  *   and `main` shows the ACTION to the user. The plugin logs each auto-answer call (sent true or false).
  *   Fail closed: if the host has no tool hook, nothing can check a call, so mode "auto" works as "dry-run".
  * - event `session.text.ended` (each text of `main`): a line "I would answer: <answer> (rule <id>)" is a
- *   dry-run decision. The plugin logs it with sent false.
+ *   dry-run decision. The plugin logs it with sent false. If the event stream ends or fails, the plugin
+ *   subscribes again after a wait: 1 s, then 2 s, 4 s and so on, to a maximum of 60 s. The wait goes back
+ *   to 1 s after an event arrives. There is one subscription at a time.
+ *
+ * Stop: setup returns a dispose function. The host calls it when the plugin unloads (the release step of
+ * the plugin scope). It stops the loop and closes the stream. A reload in the same process also bumps a
+ * generation number on globalThis, so an old loop stops at its next step if dispose did not run.
  *
  * Log: $OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.log.jsonl (0600), one JSON object per line:
  *   { "ts", "mode", "rule", "action", "answer", "sent", "key", "reason"? }
@@ -147,8 +153,10 @@ export function parseConfig(text: string | undefined, source = "autoanswer.json"
 // One warning per problem for each version of the file. On globalThis, so a reload does not warn again.
 const KEY = Symbol.for("opencode.plugin.autoanswer.state")
 // `enforced`: the host gave the tool hook, so the plugin can check each auto-answer call.
-type State = { warned: Set<string>; texts: Set<string>; enforced: boolean }
-const state: State = ((globalThis as any)[KEY] ??= { warned: new Set(), texts: new Set(), enforced: false })
+// `gen` and `loop`: the current event loop. A new setup stops the old loop.
+type State = { warned: Set<string>; texts: Set<string>; enforced: boolean; gen: number; loop?: Loop }
+const state: State = ((globalThis as any)[KEY] ??= { warned: new Set(), texts: new Set(), enforced: false, gen: 0 })
+state.gen ??= 0
 const remember = (set: Set<string>, key: string, cap = 1000) => {
   set.add(key)
   if (set.size > cap) set.delete(set.values().next().value as string)
@@ -412,6 +420,97 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
   return lines.length
 }
 
+// ---- the event loop ---------------------------------------------------------------------------
+
+/** The wait before a new subscription: from minMs, doubled after each try with no event, to maxMs. */
+export const BACKOFF = { minMs: 1000, maxMs: 60_000 }
+
+export type Loop = { stop: () => void; done: Promise<void>; subscriptions: () => number }
+
+/** A wait that `signal` can end early. The timer does not keep the process alive. */
+const abortableSleep = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const timer = setTimeout(done, ms)
+    ;(timer as any)?.unref?.()
+    function done() {
+      clearTimeout(timer)
+      signal.removeEventListener("abort", done)
+      resolve()
+    }
+    signal.addEventListener("abort", done, { once: true })
+  })
+
+/**
+ * Read an event stream for ever. When the stream ends or fails, wait, then subscribe again. The wait
+ * starts at `minMs`, doubles after each try that got no event, and stops at `maxMs`. An event resets it.
+ * There is never more than one subscription at a time. `stop()` (or `live()` = false) ends the loop.
+ */
+export function subscribeLoop(opts: {
+  subscribe: () => AsyncIterable<any>
+  onEvent: (ev: any) => unknown
+  live?: () => boolean
+  minMs?: number
+  maxMs?: number
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  onRetry?: (ms: number, why: string) => void
+}): Loop {
+  const min = opts.minMs ?? BACKOFF.minMs
+  const max = Math.max(min, opts.maxMs ?? BACKOFF.maxMs)
+  const sleep = opts.sleep ?? abortableSleep
+  const ctl = new AbortController()
+  let count = 0
+  let iter: AsyncIterator<any> | undefined
+  const running = () => !ctl.signal.aborted && (opts.live?.() ?? true)
+  const close = (it: AsyncIterator<any> | undefined) => {
+    try {
+      void Promise.resolve(it?.return?.()).catch(() => undefined)
+    } catch {
+      // A stream that cannot close is left to the host.
+    }
+  }
+  const done = (async () => {
+    let delay = min
+    while (running()) {
+      let why = "the stream ended"
+      try {
+        count++
+        iter = opts.subscribe()[Symbol.asyncIterator]()
+        while (running()) {
+          const r = await iter.next()
+          if (r.done) break
+          delay = min
+          if (!running()) break
+          try {
+            await opts.onEvent(r.value)
+          } catch {
+            // One odd event must not stop the loop.
+          }
+        }
+      } catch (e) {
+        why = `the stream failed: ${(e as Error)?.message ?? String(e)}`
+      }
+      const old = iter
+      iter = undefined
+      close(old)
+      if (!running()) break
+      opts.onRetry?.(delay, why)
+      await sleep(delay, ctl.signal)
+      delay = Math.min(delay * 2, max)
+    }
+  })()
+  return {
+    stop: () => {
+      ctl.abort()
+      const it = iter
+      iter = undefined
+      close(it)
+    },
+    done,
+    subscriptions: () => count,
+  }
+}
+
 const AutoAnswerPlugin = {
   id: SOURCE,
 
@@ -424,16 +523,23 @@ const AutoAnswerPlugin = {
       state.enforced = true
     } else console.warn(`[${SOURCE}] the host has no tool hook. Mode "auto" works as "dry-run".`)
     if (typeof ctx?.event?.subscribe !== "function") return
-    // Detached loop: setup must return. The stream closes when the plugin unloads.
-    void (async () => {
-      for await (const ev of ctx.event.subscribe({ types: ["session.text.ended"] })) {
-        try {
-          await onText(ctx, ev)
-        } catch {
-          // One odd event must not stop the loop.
-        }
-      }
-    })().catch(() => undefined)
+    // One loop per process: a new setup (a reload) stops the old loop first.
+    state.loop?.stop()
+    const gen = ++state.gen
+    // Detached loop: setup must return. The loop subscribes again if the stream ends.
+    const loop = subscribeLoop({
+      subscribe: () => ctx.event.subscribe({ types: ["session.text.ended"] }),
+      onEvent: (ev) => onText(ctx, ev),
+      live: () => state.gen === gen,
+      onRetry: (ms, why) => console.warn(`[${SOURCE}] ${why}. The plugin subscribes again in ${Math.round(ms / 1000)} s.`),
+    })
+    state.loop = loop
+    loop.done.catch(() => undefined)
+    // The host calls this function when the plugin unloads.
+    return () => {
+      loop.stop()
+      if (state.loop === loop) state.loop = undefined
+    }
   },
 }
 
