@@ -271,7 +271,7 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 - anything irreversible
 - anything about a person outside the team
 
-The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enforces it in code, with a keyword list for each item:
+The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enforces it in code, with a list of phrase patterns for each item:
 
 - The plugin ignores a rule whose `when` text or `answer` text matches a hard-stop item. It writes a warning to the server log. The installer shows the same warning.
 - In mode `auto`, the plugin checks each answer call of `main` before the call runs. It refuses the call in these cases:
@@ -282,7 +282,12 @@ The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enfo
   - The ACTION already has an answer.
 
   After a refusal, `main` shows the ACTION to you.
-- The keyword lists are broad. A false match only means that you get the question.
+- A pattern matches a word in its context, not the word alone. Examples:
+  - "delete" always matches. "remove" matches only with a data object, for example "remove the old branches". "Remove the trailing spaces" does not match.
+  - "send" matches only with a person, a team or a channel, for example "send it to the team". "Send the result back as a table" does not match.
+  - "release" matches only as an action, for example "cut a release". "The release-notes heading style" does not match.
+  - "client" matches as a person. "The client library" does not match.
+- A false match only means that you get the question.
 
 **How `main` gets the settings.** An ACTION reaches `main` in a report from the orchestrator. The plugin adds the settings to each report that has an `ACTION:` line: the mode, the active rules and the steps to follow. The plugin adds them only to the request to the model. This text is not in the transcript, and you do not see it. In mode `off`, the plugin adds nothing.
 
@@ -396,7 +401,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 - **The one-pager is an HTML file that you download.** GitHub shows its source, not the page. Download `docs/one-pager.html` and open it in a browser.
 - **The prompt menu can become old.** An edit to `models.json` changes the allowlist immediately. The menu in the orchestrator prompt changes only when you run the installer again.
 - **OpenCode internals can change.** The source references in this file are for v2.4.5.
-- **Auto-answer: the match is a model decision.** The model of `main` decides if a rule matches an ACTION. Code checks only the mode, the rule id, the answer text, the hard-stop keywords and one answer for each ACTION. A rule with a broad `when` text can match a question that you did not mean. Start in dry-run and read the log.
+- **Auto-answer: the match is a model decision.** The model of `main` decides if a rule matches an ACTION. Code checks only the mode, the rule id, the answer text, the hard-stop patterns and one answer for each ACTION. A rule with a broad `when` text can match a question that you did not mean. Start in dry-run and read the log.
 - **Auto-answer: the dry-run log needs the exact line.** The plugin logs a dry-run decision only when `main` writes `I would answer: <answer> (rule <id>)`. If `main` writes the line in a different form, the log has no record for it.
 - **Auto-answer: `sent` is written before the call runs.** The plugin writes `"sent": true` when it lets the call through. If the call fails after that, the record still says `true`.
 - **Auto-answer: the answer call is visible as tool input.** The prompt of the call is `AUTO-ANSWER rule <id>: <answer>`. A tool view in the TUI can show it.

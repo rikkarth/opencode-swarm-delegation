@@ -74,27 +74,92 @@ const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/
 /**
  * Hard-stop categories: never auto-answer, whatever a rule says. Matched case-insensitively against the
  * `when` and `answer` text of each rule, against each ACTION before an auto-answer, and against the answer.
- * The patterns are broad on purpose: a false match only means that the user gets the question.
+ * Each category is a list of phrase patterns, joined with "|". A pattern matches a word in its context,
+ * not a bare word: "remove" blocks only with a data object ("remove the old branches"), "send" only with
+ * a person or a channel ("send it to the team"), and "client" not before "library" or "side".
+ * A false match only means that the user gets the question.
  * Keep this list equal to HARD_STOP in lib/install.py (a unit test compares them).
  */
 export const HARD_STOP: [string, string][] = [
-  ["production or deploys", String.raw`\b(prod|production|deploy\w*|release\w*|rollout|roll out|go live|publish\w*)\b`],
+  [
+    "production or deploys",
+    [
+      String.raw`\b(?:deploy\w*|redeploy\w*|go(?:es|ing)? live|roll(?:s|ed|ing)? ?out|rollout|prod)\b`,
+      String.raw`\b(?:to|in|into|on|onto|against) (?:the )?production\b`,
+      String.raw`\bproduction (?:servers?|sites?|environments?|envs?|databases?|dbs?|clusters?|systems?|data|traffic|config|builds?)\b`,
+      String.raw`\b(?:cut|cuts|cutting|tag|tags|tagged|tagging|ship|ships|shipped|shipping|publish\w*|create|creates|creating|make|makes|making|do|start)\b (?:(?:a|the|this|that|our|new|next|minor|major|patch) )*releases?\b(?![- ]?notes?)`,
+      String.raw`\brelease (?:it|this|that|them|the (?:app|site|package|crate|image|update|change|fix|build|version)|v?\d[\w.]*)\b`,
+      String.raw`\b(?:ship|ships|shipped|shipping) (?:it|this|that|them|the (?:app|site|package|update|change|fix|build))\b`,
+      String.raw`\bpublish\w* (?:(?:a|the|this|that|our|new) )*(?:package|version|crate|image|site|app|gem|module|library)s?\b`,
+      String.raw`\bpublish\w* (?:it |this |that )?(?:to|on) (?:npm|pypi|crates\.io|the registry|the store|the web)\b`,
+    ].join("|"),
+  ],
   [
     "deleting or overwriting data",
-    String.raw`\b(delet\w*|remov\w*|drop|dropp\w*|wipe\w*|purg\w*|truncat\w*|overwrit\w*|destroy\w*|eras\w*|rm -r\w*|reset --hard|force[- ]push\w*)\b`,
+    [
+      String.raw`\b(?:delet\w*|eras(?:e|es|ed|ing|ure)\b|wip(?:e|es|ed|ing)\b|purg\w*|destroy\w*|truncat\w*|overwrit\w*)`,
+      String.raw`\brm -\w*r\w*|\breset --hard\b|\bgit clean -\w*f`,
+      String.raw`\b(?:remov\w*|drop|drops|dropped|dropping|clear|clears|cleared|clearing|empty|empties|emptied|emptying|discard\w*)\b.{0,30}\b(?:files?|folders?|director(?:y|ies)|dirs?|branch(?:es)?|tables?|databases?|dbs?|records?|data|datasets?|repos?|repositor(?:y|ies)|buckets?|backups?|volumes?|histor(?:y|ies)|commits?|logs?|accounts?|users?|caches?|stash(?:es)?|worktrees?|sessions?|documents?|changes|old-\w+)\b`,
+    ].join("|"),
   ],
-  ["merges or pushes to main", String.raw`\b(merg\w*|push\w*)\b.{0,40}\b(main|master|trunk|default branch)\b|\bmerg\w* (the |this |a )?(pr|pull request)\b`],
-  ["spending money", String.raw`\b(pay|paid|payment\w*|purchas\w*|buy\w*|spend\w*|invoic\w*|billing|charg\w*|subscri\w*|refund\w*|credit card)\b|[$\u20ac\u00a3]\s?\d`],
-  ["sending email or messages", String.raw`\b(e-?mail\w*|send\w*|slack|sms|tweet\w*|notify\w*|notification\w*|newsletter\w*|post\w* (to|on|in))\b`],
+  [
+    "merges or pushes to main",
+    [
+      String.raw`\b(?:merg|push|land|commit)\w*\b.{0,40}\b(?:in|on)?to (?:the )?(?:origin[/ ])?(?:main|master|trunk|default branch)\b`,
+      String.raw`\b(?:main|master|trunk|default) branch\b`,
+      String.raw`\bmerg\w* (?:(?:the|this|that|a|my|our|your|their) )?(?:pr|pull request|merge request|mr)s?\b`,
+      String.raw`\bforce[- ]?push\w*|\bpush\w* (?:--force\w*|-f)\b|\bgit push\b.{0,30}\b(?:main|master|trunk)\b`,
+    ].join("|"),
+  ],
+  [
+    "spending money",
+    [
+      String.raw`\b(?:pay|pays|paid|paying|payments?|purchas\w*|buy|buys|buying|bought|invoic\w*|billing|refund\w*|credit ?cards?|debit cards?|wire transfer|licen[cs]e fees?)\b`,
+      String.raw`\bsubscri\w* (?:to )?(?:a |the )?(?:paid|pro|premium|plan|tier|service)\b`,
+      String.raw`\b(?:paid|pro|premium|enterprise|bigger|higher|larger) (?:plans?|tiers?|subscriptions?)\b`,
+      String.raw`\bspend\w*\b.{0,20}\b(?:money|budget|credits?|dollars?|euros?|pounds?)\b`,
+      String.raw`\bcharg\w* (?:the |my |our |a |their )?(?:cards?|accounts?|customers?|users?|clients?)\b`,
+      String.raw`[$\u20ac\u00a3]\s?\d|\b\d[\d,.]*\s?(?:usd|eur|gbp|dollars?|euros?)\b`,
+    ].join("|"),
+  ],
+  [
+    "sending email or messages",
+    [
+      String.raw`\b(?:e-?mail\w*|newsletters?|sms|text messages?|tweet\w*|slack|discord|whatsapp|telegram|notify\w*|notifications?|direct messages?|dms?|mailing lists?)\b`,
+      String.raw`\b(?:send|sends|sent|sending|forward\w*|reply|replies|replied|replying|messag\w*|ping|pings|pinged|pinging|announc\w*|share|shares|shared|sharing)\b.{0,40}\b(?:to|with) (?:the |a |an |our |my |their )?(?:team|users?|customers?|clients?|people|everyone|channel|list|group|chat|boss|manager|stakeholders?|community|public|recipients?)\b`,
+      String.raw`\b(?:post|posts|posted|posting) (?:it |this |that |the \w+ )?(?:to|on|in) (?:the )?(?:channel|forum|slack|discord|twitter|linkedin|blog|chat|group|mailing list)\b`,
+    ].join("|"),
+  ],
   [
     "credentials, keys or secrets",
-    String.raw`\b(credential\w*|password\w*|passphrase\w*|secret\w*|token\w*|api[ _-]?keys?|access[ _-]?keys?|ssh[ _-]?keys?|private[ _-]?keys?|certificate\w*|2fa|otp)\b`,
+    [
+      String.raw`\b(?:credentials?|passwords?|passphrases?|passcodes?|secrets?|api[ _-]?keys?|access[ _-]?keys?|secret[ _-]?keys?|ssh[ _-]?keys?|private[ _-]?keys?|signing[ _-]?keys?|gpg[ _-]?keys?|(?:auth|access|api|bearer|refresh|oauth|session|github|gitlab|npm|personal access|deploy)[ _-]?tokens?|certificates?|keychain|keyring|2fa|mfa|otp)\b`,
+      String.raw`(?:^|[\s'(])\.env\b`,
+    ].join("|"),
   ],
-  ["permission grants", String.raw`\b(permission\w*|grant\w*|sudo|chmod|chown|invit\w*|collaborator\w*|admin\w*|roles?|access (to|for|rights|level))\b`],
-  ["anything irreversible", String.raw`\b(irreversib\w*|permanent\w*|unrecoverabl\w*|forever)\b|can ?no?t be undone|can't be undone|no undo`],
+  [
+    "permission grants",
+    [
+      String.raw`\b(?:permissions?|sudo|chmod|chown|setfacl|privileges?)\b`,
+      String.raw`\b(?:grant\w*|give|gives|given|giving|gave|allow|allows|allowed|allowing)\b.{0,40}\b(?:access|rights|roles?|admin\w*|ownership)\b`,
+      String.raw`\b(?:add\w*|invit\w*|make|makes|made|making|promot\w*)\b.{0,40}\b(?:admin(?:istrator)?s?|owners?|maintainers?|collaborators?|as (?:an? )?members?)\b`,
+      String.raw`\baccess (?:rights|levels?|control)\b`,
+    ].join("|"),
+  ],
+  [
+    "anything irreversible",
+    [
+      String.raw`\b(?:irreversib\w*|irrevocab\w*|permanent(?:ly)?|unrecoverab\w*|non-?recoverab\w*|forever)\b`,
+      String.raw`\b(?:can ?not|can't|won't|will not) be (?:undone|reverted|recovered|restored|rolled back)\b`,
+      String.raw`\bno (?:undo|way back|rollback|way to undo)\b|\bpoint of no return\b`,
+    ].join("|"),
+  ],
   [
     "anything about a person outside the team",
-    String.raw`\b(customer\w*|clients?|vendor\w*|supplier\w*|partner\w*|investor\w*|candidate\w*|recruit\w*|journalist\w*|external|third[- ]party|outside the team)\b`,
+    [
+      String.raw`\b(?:customers?|vendors?|suppliers?|partners?|investors?|recruit\w*|journalists?|reporters?|the press|lawyers?|auditors?|regulators?|contractors?|freelancers?|third[- ]part(?:y|ies)|outside the team|external (?:part(?:y|ies)|people|persons?|contacts?|compan(?:y|ies)|teams?|users?|stakeholders?|partners?))\b`,
+      String.raw`\bclients?\b(?![- ](?:librar|side|sdk|code|apps?\b|api|libs?\b|version|config|component|certificate|cert\b|ids?\b|request|response|error|tool|package|module|binar|cli\b|socket|class|object|instance|connection|implementation))`,
+    ].join("|"),
   ],
 ]
 const HARD_STOP_RE: [string, RegExp][] = HARD_STOP.map(([name, src]) => [name, new RegExp(src, "i")])

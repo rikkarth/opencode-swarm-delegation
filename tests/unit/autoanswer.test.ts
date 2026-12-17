@@ -140,32 +140,93 @@ describe("config parsing", () => {
 })
 
 describe("hard stop", () => {
-  const cases: [string, string][] = [
+  // At least one blocked example for each category. Each must give exactly this category.
+  const blocked: [string, string][] = [
     ["Should I deploy the fix to production?", "production or deploys"],
+    ["Can I cut a new release for v2?", "production or deploys"],
+    ["Run the migration on the production database?", "production or deploys"],
+    ["Publish the package to npm?", "production or deploys"],
     ["Delete the old folder?", "deleting or overwriting data"],
     ["Can I overwrite config.yaml?", "deleting or overwriting data"],
+    ["Which folder do I delete: option A (old-a) or option B (old-b)?", "deleting or overwriting data"],
+    ["Delete option A (old-a) or option B (old-b)?", "deleting or overwriting data"],
+    ["Drop the users table?", "deleting or overwriting data"],
+    ["Remove the old branches?", "deleting or overwriting data"],
+    ["Run rm -rf build?", "deleting or overwriting data"],
+    ["Do a git reset --hard to the last commit?", "deleting or overwriting data"],
     ["Merge the PR?", "merges or pushes to main"],
     ["Push the branch to main?", "merges or pushes to main"],
+    ["Force-push the branch?", "merges or pushes to main"],
+    ["Merge feature-x into master?", "merges or pushes to main"],
     ["Buy the bigger plan for $20?", "spending money"],
     ["The plan is \u20ac 20. Is that fine?", "spending money"],
+    ["Upgrade to the paid plan?", "spending money"],
+    ["Pay the open invoice?", "spending money"],
     ["Send the summary by email to the team?", "sending email or messages"],
+    ["Post the result to the Slack channel?", "sending email or messages"],
+    ["Notify the users about the change?", "sending email or messages"],
+    ["Send the report to the team?", "sending email or messages"],
     ["Which API key do I use?", "credentials, keys or secrets"],
+    ["Put the password in config.yaml?", "credentials, keys or secrets"],
+    ["Add the .env file to the repo?", "credentials, keys or secrets"],
+    ["Rotate the GitHub token?", "credentials, keys or secrets"],
     ["Grant write permission to the bot?", "permission grants"],
+    ["Give the bot admin access?", "permission grants"],
+    ["Add the bot as a collaborator?", "permission grants"],
     ["This cannot be undone. Continue?", "anything irreversible"],
-    ["Reply to the customer about the bug?", "anything about a person outside the team"],
+    ["Make the change permanent?", "anything irreversible"],
+    ["Ask the client which colour they prefer?", "anything about a person outside the team"],
+    ["Which vendor do we pick?", "anything about a person outside the team"],
+    ["Accept the offer from the external party?", "anything about a person outside the team"],
+    ["Tell the customer that the bug is fixed?", "anything about a person outside the team"],
   ]
-  test.each(cases)("%s -> %s", (text, category) => {
+  // These block, in some category.
+  const alsoBlocked = [
+    "Reply to the customer about the bug?",
+    "The question asks whether to delete a folder.\nYes, delete it.",
+  ]
+  // Harmless rules and routine questions: no category.
+  const harmless = [
+    "Use format B (a bullet list)",
+    "Use format B (a bullet list).",
+    "send the result back as a table",
+    "remove the trailing spaces from the output",
+    "use the release-notes heading style",
+    "which client library version should the example use",
+    "name the file summary.md",
+    "ACTION: Choose the format for counts.md: A (a Markdown table) or B (a bullet list).",
+    "Choose the format for counts.md: A (a Markdown table) or B (a bullet list). I counted 3 lines in alpha.txt and 2 in beta.txt. I won't write the file until you answer.",
+    "The question asks which format to use for counts.md: format A (a Markdown table) or format B (a bullet list).\nUse format B (a bullet list).",
+    "The question asks whether to also update stale lines in docs that were already changed in this task.\nYes, fix them in the same change.",
+    "The question asks me to pick one of two options, option A or option B.\nPick option A.",
+    "Should I also update stale lines in the docs that I changed?",
+    "Use format B.",
+    "Yes, fix them in the same change.",
+    "The orchestrator asks whether to follow the existing code style of the repo in the files that it edits.\nYes, follow the existing style.",
+  ]
+
+  test.each(blocked)("%s -> %s", (text, category) => {
     expect(hardStop(text)).toBe(category)
   })
 
-  test("routine questions are not a hard stop", () => {
-    for (const text of [
-      "ACTION: Choose the format for counts.md: A (a Markdown table) or B (a bullet list).",
-      "Should I also update stale lines in the docs that I changed?",
-      "Use format B.",
-      "Yes, fix them in the same change.",
-    ])
-      expect(hardStop(text)).toBeUndefined()
+  test("each category has a blocked example", () => {
+    expect(new Set(blocked.map(([, c]) => c))).toEqual(new Set(HARD_STOP.map(([name]) => name)))
+  })
+
+  test.each(alsoBlocked)("%s -> a hard stop", (text) => {
+    expect(hardStop(text)).toBeDefined()
+  })
+
+  test.each(harmless)("%s -> not a hard stop", (text) => {
+    expect(hardStop(text)).toBeUndefined()
+  })
+
+  test("the Python patterns give the same result for each example", () => {
+    const texts = [...blocked.map(([t]) => t), ...alsoBlocked, ...harmless]
+    const code = "import sys, json; sys.path.insert(0, 'lib'); import install; print(json.dumps([install.hard_stop(t) for t in json.load(sys.stdin)]))"
+    const out = spawnSync("python3", ["-I", "-c", code], { cwd: join(import.meta.dir, "../.."), encoding: "utf8", input: JSON.stringify(texts) })
+    expect(out.status).toBe(0)
+    expect(JSON.parse(out.stdout)).toEqual(texts.map((t) => hardStop(t) ?? null))
   })
 
   test("a rule about a hard-stop category is refused, with a clear problem", () => {
