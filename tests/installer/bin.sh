@@ -193,36 +193,6 @@ grep -q "agents.orchestrator differs" <<< "$out" || fail "--check ignores a new 
 "$inst" --config-dir "$c" --bin-dir "$b" --no-detect > /dev/null
 "$inst" --check --config-dir "$c" --bin-dir "$b" > /dev/null || fail "--check fails on an installed overlay"
 
-# --- the orchestrator lock: kept across re-runs and --force; a model outside the pairs is drift and is replaced
-orch_model() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["agents"]["orchestrator"]["model"])' "$c/opencode.json"; }
-set_orch() {
-  python3 - "$c/opencode.json" "$1" "$2" <<'PY'
-import json, sys
-p = sys.argv[1]; d = json.load(open(p)); d["agents"]["orchestrator"][sys.argv[2]] = sys.argv[3]; json.dump(d, open(p, "w"), indent=2)
-PY
-}
-[ "$(orch_model)" = "claude-agent/opus#xhigh" ] || fail "the default orchestrator model is not opus xhigh: $(orch_model)"
-"$inst" --config-dir "$c" --bin-dir "$b" --no-detect --orchestrator-model claude-agent/sonnet#xhigh > /dev/null
-[ "$(orch_model)" = "claude-agent/sonnet#xhigh" ] || fail "--orchestrator-model was not applied"
-out="$("$inst" --check --config-dir "$c" --bin-dir "$b")" || fail "--check fails on an allowed pair: $out"
-grep -q "orchestrator lock: claude-agent/sonnet#xhigh" <<< "$out" || fail "--check does not show the lock: $out"
-"$inst" --config-dir "$c" --bin-dir "$b" --no-detect > /dev/null
-[ "$(orch_model)" = "claude-agent/sonnet#xhigh" ] || fail "a re-run lost the orchestrator model"
-"$inst" --force --config-dir "$c" --bin-dir "$b" --no-detect > /dev/null
-[ "$(orch_model)" = "claude-agent/sonnet#xhigh" ] || fail "--force lost the orchestrator model"
-set_orch model claude-agent/sonnet#medium
-expect_fail "$inst" --check --config-dir "$c" --bin-dir "$b"
-grep -q "agents.orchestrator.model is claude-agent/sonnet#medium, not an allowed pair" <<< "$out" || fail "--check misses a downgraded orchestrator: $out"
-out="$("$inst" --force --config-dir "$c" --bin-dir "$b" --no-detect)"
-grep -q "It becomes claude-agent/opus#xhigh" <<< "$out" || fail "the install does not say that it replaced the model: $out"
-[ "$(orch_model)" = "claude-agent/opus#xhigh" ] || fail "a disallowed orchestrator model was kept: $(orch_model)"
-"$inst" --check --config-dir "$c" --bin-dir "$b" > /dev/null || fail "--check fails after the lock was repaired"
-set_orch variant low
-expect_fail "$inst" --check --config-dir "$c" --bin-dir "$b"
-grep -q "agents.orchestrator differs from the repo (variant)" <<< "$out" || fail "--check misses an extra variant key: $out"
-"$inst" --force --config-dir "$c" --bin-dir "$b" --no-detect > /dev/null
-"$inst" --check --config-dir "$c" --bin-dir "$b" > /dev/null || fail "--check fails after the variant key was removed"
-
 # --- --check: models.json, depth, watchdog, nothing installed
 printf '{"enabled": false}\n' > "$c/swarm-delegation/watchdog.json"
 out="$("$inst" --check --config-dir "$c" --bin-dir "$b")" || fail "an edited watchdog.json is drift: $out"

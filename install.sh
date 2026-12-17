@@ -32,10 +32,11 @@ Usage: ./install.sh [options]
                              the model. Put the cheapest model first.
   --models-file FILE         A models.json file (see config/models.example.json).
   --main-model REF[#EFFORT]  The model for the main agent. Default: your default model.
-  --orchestrator-model REF#EFFORT
-                             The model for the orchestrator agent. Only claude-agent/sonnet#xhigh,
-                             claude-agent/opus#medium or claude-agent/opus#xhigh (also with --force).
-                             Default: claude-agent/opus#xhigh.
+  --orchestrator-model REF[#EFFORT]
+                             The model for the orchestrator agent. Default: your default model.
+                             If models.json has "orchestrator_pairs", only one of those pairs is
+                             allowed (also with --force) and the default is "orchestrator_default",
+                             or the first pair.
   -h, --help                 Show this help.
 
 Bin commands: the installer copies bin/* (swarm-status, swarm-abort, swarm-reap, pr-board) to the bin dir.
