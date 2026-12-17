@@ -25,16 +25,22 @@
  * treated as restricted (fail closed) when `require_model_for` is non-empty. Setup throws if the host has no
  * `ctx.tool.hook`. The subagent tool has no separate variant input: the variant is part of `model` (`ref#variant`).
  *
- * Orchestrator lock (code, not config: models.json cannot widen it). The orchestrator runs only on a pair in
- * ORCHESTRATOR_PAIRS. Two hooks enforce it (OpenCode v2.5.1):
+ * Orchestrator lock (optional). Add two keys to models.json to lock the orchestrator to model+effort pairs:
+ *   "orchestrator_pairs": ["provider/model#effort", ...]   (absent or empty: no lock)
+ *   "orchestrator_default": "provider/model#effort"        (optional, must be one of the pairs; default: the first pair)
+ * Without pairs, none of the code below runs: no lock hook is registered, ctx.session.hook is not needed, and
+ * an orchestrator call goes through check() like any other call. With pairs, two hooks enforce the lock
+ * (OpenCode v2.5.1):
  * - tool `execute.before` on a subagent call whose target `agent` is the orchestrator: a model outside the
- *   pairs is rejected; a new session with no model is rewritten to ORCHESTRATOR_DEFAULT (a call's model wins
+ *   pairs is rejected; a new session with no model is rewritten to the default (a call's model wins
  *   over the agent's configured model, `core/src/tool/plugin/subagent.ts:142`); a follow-up (sessionID) with
  *   no model keeps the session's model (`:131`), which the next hook guards.
  * - session `experimental.model.resolve` on every primary or compaction request of an orchestrator session:
- *   a model outside the pairs is replaced by ORCHESTRATOR_DEFAULT (`core/src/session/runner/model.ts:124`).
+ *   a model outside the pairs is replaced by the default (`core/src/session/runner/model.ts:124`).
  *   This also covers Code Mode `agent()` and a model picked by hand. Core accepts only a same-provider
  *   replacement, so a session on another provider fails its request instead of running.
+ * The pairs are read on every call. The `experimental.model.resolve` hook is registered at setup only when
+ * models.json has pairs then: restart OpenCode after you add the first pairs.
  */
 
 import { readFileSync } from "node:fs"
@@ -42,8 +48,16 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 
 export type ModelEntry = { efforts?: string[]; use?: string }
-export type ModelsFile = { models: Record<string, ModelEntry>; require_model_for?: string[] }
-export type Allowlist = { models: Record<string, string[]>; mustPick: Set<string> }
+export type ModelsFile = {
+  models: Record<string, ModelEntry>
+  require_model_for?: string[]
+  orchestrator_pairs?: string[]
+  orchestrator_default?: string
+}
+export type ModelRef = { providerID: string; id: string; variant: string }
+/** The orchestrator lock: the allowed pairs, the default pair and the default as a model ref. */
+export type OrchestratorLock = { pairs: readonly string[]; default: string; defaultRef: ModelRef }
+export type Allowlist = { models: Record<string, string[]>; mustPick: Set<string>; orchestrator?: OrchestratorLock }
 
 const DEFAULT_MUST_PICK = ["orchestrator"]
 
@@ -51,6 +65,15 @@ const DEFAULT_MUST_PICK = ["orchestrator"]
 export const modelsPath = (env: NodeJS.ProcessEnv = process.env): string => {
   const dir = env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
   return join(dir, "swarm-delegation", "models.json")
+}
+
+const PAIR_FORMAT = /^[^/#\s]+\/[^#\s]+#[^#\s]+$/
+
+/** "provider/model#effort" as a model ref. The caller has checked the format. */
+const parsePair = (pair: string): ModelRef => {
+  const slash = pair.indexOf("/")
+  const hash = pair.indexOf("#")
+  return { providerID: pair.slice(0, slash), id: pair.slice(slash + 1, hash), variant: pair.slice(hash + 1) }
 }
 
 /** Parse and validate the file content. Throws a clear error when it is unusable. */
@@ -79,7 +102,28 @@ export const parseModels = (text: string, source = "models.json"): Allowlist => 
   if (!Array.isArray(must) || must.some((a) => typeof a !== "string")) {
     throw new Error(`[model-allowlist] ${source}: "require_model_for" must be a list of agent ids.`)
   }
-  return { models, mustPick: new Set<string>(must) }
+  const allowlist: Allowlist = { models, mustPick: new Set<string>(must) }
+  const orchestrator = parseOrchestratorLock(raw, source)
+  if (orchestrator) allowlist.orchestrator = orchestrator
+  return allowlist
+}
+
+/** The lock from the two optional keys. Undefined (no lock) when there are no pairs. Throws on an invalid value. */
+const parseOrchestratorLock = (raw: any, source: string): OrchestratorLock | undefined => {
+  const pairs = raw.orchestrator_pairs ?? []
+  if (!Array.isArray(pairs) || pairs.some((p) => typeof p !== "string" || !PAIR_FORMAT.test(p))) {
+    throw new Error(`[model-allowlist] ${source}: "orchestrator_pairs" must be a list of "provider/model#effort" strings.`)
+  }
+  const def = raw.orchestrator_default
+  if (def !== undefined && (typeof def !== "string" || !PAIR_FORMAT.test(def))) {
+    throw new Error(`[model-allowlist] ${source}: "orchestrator_default" must be a "provider/model#effort" string.`)
+  }
+  if (def !== undefined && !pairs.includes(def)) {
+    throw new Error(`[model-allowlist] ${source}: "orchestrator_default" (${def}) must be one of "orchestrator_pairs".`)
+  }
+  if (pairs.length === 0) return undefined
+  const chosen: string = def ?? pairs[0]
+  return { pairs: [...pairs], default: chosen, defaultRef: parsePair(chosen) }
 }
 
 /** Read the allowlist file. Throws a clear error when it is missing. */
@@ -136,54 +180,47 @@ export function check(agent: string, input: Record<string, unknown>, list: Allow
   }
 }
 
-// ---- orchestrator lock. Keep ORCHESTRATOR_PAIRS equal to ORCHESTRATOR_PAIRS in lib/install.py.
+// ---- orchestrator lock. Runs only when models.json has "orchestrator_pairs" (see the header).
 export const ORCHESTRATOR_AGENT = "orchestrator"
-export const ORCHESTRATOR_PAIRS: readonly string[] = [
-  "claude-agent/sonnet#xhigh",
-  "claude-agent/opus#medium",
-  "claude-agent/opus#xhigh",
-]
-export const ORCHESTRATOR_DEFAULT = "claude-agent/opus#xhigh"
-const DEFAULT_REF = { providerID: "claude-agent", id: "opus", variant: "xhigh" }
 
 export const isOrchestrator = (id: unknown) => typeof id === "string" && id.trim().toLowerCase() === ORCHESTRATOR_AGENT
 
-const rejectLock = (why: string): never => {
+const rejectLock = (lock: OrchestratorLock, why: string): never => {
   throw new Error(
-    `[model-allowlist] ${why}\nThe orchestrator runs only on: ${ORCHESTRATOR_PAIRS.join(", ")}. ` +
-      `When in doubt, use ${ORCHESTRATOR_DEFAULT}.`,
+    `[model-allowlist] ${why}\nThe orchestrator runs only on: ${lock.pairs.join(", ")}. ` +
+      `When in doubt, use ${lock.default}.`,
   )
 }
 
 /**
  * The input to use for a subagent call whose target agent is the orchestrator. Throws when the model is
- * not an allowed pair. A new session with no model gets ORCHESTRATOR_DEFAULT. A follow-up with no model
+ * not an allowed pair. A new session with no model gets the default pair. A follow-up with no model
  * keeps the session's model.
  */
-export function lockOrchestratorCall(input: Record<string, unknown>): Record<string, unknown> {
+export function lockOrchestratorCall(input: Record<string, unknown>, lock: OrchestratorLock): Record<string, unknown> {
   if (input.model !== undefined && typeof input.model !== "string") {
-    rejectLock(`"model" must be a string (providerID/modelID#variant). The value is ${input.model === null ? "null" : typeof input.model}.`)
+    rejectLock(lock, `"model" must be a string (providerID/modelID#variant). The value is ${input.model === null ? "null" : typeof input.model}.`)
   }
   const raw = typeof input.model === "string" ? input.model.trim() : ""
   if (raw === "") {
     const { model: _drop, ...rest } = input
     const followUp = typeof input.sessionID === "string" && input.sessionID.trim() !== ""
-    return followUp ? rest : { ...rest, model: ORCHESTRATOR_DEFAULT }
+    return followUp ? rest : { ...rest, model: lock.default }
   }
-  if (!ORCHESTRATOR_PAIRS.includes(raw)) rejectLock(`Model "${raw}" is not allowed for the orchestrator.`)
+  if (!lock.pairs.includes(raw)) rejectLock(lock, `Model "${raw}" is not allowed for the orchestrator.`)
   return raw === input.model ? input : { ...input, model: raw }
 }
 
 const refString = (m: any) =>
   `${m?.providerID}/${m?.id}${typeof m?.variant === "string" && m.variant !== "" ? `#${m.variant}` : ""}`
 
-/** The model an orchestrator request must use: the same ref when allowed, else ORCHESTRATOR_DEFAULT. */
-export function lockResolvedModel(e: { agent?: unknown; kind?: unknown; model?: any }) {
+/** The model an orchestrator request must use: the same ref when allowed, else the default pair. */
+export function lockResolvedModel(e: { agent?: unknown; kind?: unknown; model?: any }, lock: OrchestratorLock) {
   if (!isOrchestrator(e?.agent)) return
   // Title and generate are auxiliary requests (no tools, not the agent loop). A missing kind is checked.
   if (e.kind === "title" || e.kind === "generate") return
-  if (ORCHESTRATOR_PAIRS.includes(refString(e.model))) return
-  e.model = { ...DEFAULT_REF }
+  if (lock.pairs.includes(refString(e.model))) return
+  e.model = { ...lock.defaultRef }
 }
 
 const isSubagentTool = (tool: unknown) =>
@@ -197,21 +234,37 @@ const ModelAllowlistPlugin = {
     if (typeof ctx?.tool?.hook !== "function") {
       throw new Error("[model-allowlist] the host provides no ctx.tool.hook (execute.before). The plugin does not load without enforcement.")
     }
-    if (typeof ctx?.session?.hook !== "function") {
-      throw new Error("[model-allowlist] the host provides no ctx.session.hook (experimental.model.resolve). The orchestrator lock needs it.")
+    // Whether the lock is on, from the models.json now. A file that is missing or invalid means no lock here:
+    // check() then throws the clear error on each call.
+    const lockNow = (): OrchestratorLock | undefined => {
+      try {
+        return loadAllowlist().orchestrator
+      } catch {
+        return undefined
+      }
     }
     await ctx.tool.hook("execute.before", (e: any) => {
       if (!isSubagentTool(e?.tool) || e?.input === null || typeof e?.input !== "object") return
+      // The event always carries `agent` in v2.4.5; a missing one is checked as restricted (see check).
+      const caller = typeof e.agent === "string" ? e.agent : ""
+      const list = loadAllowlist()
       // A call that starts or continues the orchestrator: the lock, not the worker allowlist.
       // The adapter copies e.input back to the call (plugin/src/promise/adapter.ts, execute.before).
-      if (isOrchestrator(e.input.agent)) {
-        e.input = lockOrchestratorCall(e.input)
+      if (list.orchestrator && isOrchestrator(e.input.agent)) {
+        e.input = lockOrchestratorCall(e.input, list.orchestrator)
         return
       }
-      // The event always carries `agent` in v2.4.5; a missing one is checked as restricted (see check).
-      check(typeof e.agent === "string" ? e.agent : "", e.input)
+      check(caller, e.input, list)
     })
-    await ctx.session.hook("experimental.model.resolve", (e: any) => lockResolvedModel(e))
+    if (lockNow()) {
+      if (typeof ctx?.session?.hook !== "function") {
+        throw new Error("[model-allowlist] the host provides no ctx.session.hook (experimental.model.resolve). The orchestrator lock needs it.")
+      }
+      await ctx.session.hook("experimental.model.resolve", (e: any) => {
+        const lock = lockNow()
+        if (lock) lockResolvedModel(e, lock)
+      })
+    }
   },
 }
 

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { ORCHESTRATOR_DEFAULT, ORCHESTRATOR_PAIRS } from "../../plugins/model-allowlist"
 
 const root = join(import.meta.dir, "../..")
 const agents = JSON.parse(readFileSync(join(root, "config/agents.json"), "utf8")).agents
@@ -13,12 +12,6 @@ const python = (code: string) => {
 }
 
 describe("orchestrator lock: installer and prompts", () => {
-  test("the pairs in the plugin equal the pairs in the installer", () => {
-    const lines = python("print('\\n'.join(install.ORCHESTRATOR_PAIRS)); print(install.ORCHESTRATOR_DEFAULT)").trim().split("\n")
-    expect(lines.slice(0, -1)).toEqual([...ORCHESTRATOR_PAIRS])
-    expect(lines.at(-1)).toBe(ORCHESTRATOR_DEFAULT)
-  })
-
   test("the orchestrator agent takes its model from the placeholder", () => {
     expect(agents.orchestrator.model).toBe("{{ORCHESTRATOR_MODEL}}")
   })
@@ -43,8 +36,8 @@ describe("orchestrator lock: installer and prompts", () => {
     const r = JSON.parse(out)
     expect(r.model).toBe("claude-agent/opus#medium")
     expect(r.main).toContain('set the `model` of the subagent tool to "claude-agent/opus#medium"')
-    expect(r.main).toContain(ORCHESTRATOR_PAIRS.join(", "))
-    expect(r.main).toContain(`When in doubt, use ${ORCHESTRATOR_DEFAULT}.`)
+    expect(r.main).toContain("claude-agent/sonnet#xhigh, claude-agent/opus#medium, claude-agent/opus#xhigh")
+    expect(r.main).toContain("When in doubt, use claude-agent/opus#xhigh.")
     expect(r.main).not.toContain("{{")
   })
 

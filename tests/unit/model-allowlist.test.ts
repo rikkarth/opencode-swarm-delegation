@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import ModelAllowlistPlugin, {
-  ORCHESTRATOR_DEFAULT,
-  ORCHESTRATOR_PAIRS,
+  type OrchestratorLock,
   check,
   loadAllowlist,
   lockOrchestratorCall,
@@ -83,10 +82,7 @@ describe("model-allowlist", () => {
     process.env.OPENCODE_CONFIG_DIR = path.replace(/\/swarm-delegation\/models\.json$/, "")
     try {
       let hook: any
-      await ModelAllowlistPlugin.setup({
-        tool: { hook: async (_n: string, fn: any) => (hook = fn) },
-        session: { hook: async () => {} },
-      })
+      await ModelAllowlistPlugin.setup({ tool: { hook: async (_n: string, fn: any) => (hook = fn) } })
       expect(() => hook({ tool: "subagent", agent: "orchestrator", input: { model: "p/cheap#low" } })).not.toThrow()
       expect(() => hook({ tool: "subagent", input: {} })).toThrow(/must set "model"/)
       expect(() => hook({ tool: "subagent", agent: 7, input: {} })).toThrow(/must set "model"/)
@@ -101,7 +97,6 @@ describe("model-allowlist", () => {
   test("setup throws when the host has no ctx.tool.hook", async () => {
     await expect(ModelAllowlistPlugin.setup({})).rejects.toThrow(/no ctx\.tool\.hook/)
     await expect(ModelAllowlistPlugin.setup({ tool: {} })).rejects.toThrow(/does not load without enforcement/)
-    await expect(ModelAllowlistPlugin.setup({ tool: { hook: async () => {} } })).rejects.toThrow(/no ctx\.session\.hook/)
   })
 
   test("a custom models.json works, including require_model_for", () => {
@@ -146,102 +141,217 @@ describe("model-allowlist", () => {
   })
 })
 
-// The worker allowlist that this machine uses, to show that the orchestrator lock leaves it unchanged.
-const workers = parseModels(
-  JSON.stringify({
-    models: {
-      "claude-agent/haiku": { efforts: ["low", "medium", "high", "xhigh", "max"] },
-      "opencode-go/deepseek-v4.1-flash": { efforts: ["low", "high", "max"] },
-      "claude-agent/sonnet": { efforts: ["low", "medium", "high", "xhigh", "max"] },
-      "claude-agent/opus": { efforts: ["low", "medium", "high", "xhigh", "max"] },
-    },
-    require_model_for: ["orchestrator"],
-  }),
-)
+// ---- optional orchestrator lock (models.json keys "orchestrator_pairs" and "orchestrator_default")
+const PAIRS = ["claude-agent/sonnet#xhigh", "claude-agent/opus#medium", "claude-agent/opus#xhigh"]
+const baseModels = { "p/cheap": { efforts: ["low"] } }
+const withKeys = (keys: Record<string, unknown>) => JSON.stringify({ models: baseModels, ...keys })
+const lockOf = (keys: Record<string, unknown>): OrchestratorLock => parseModels(withKeys(keys)).orchestrator!
 
-describe("orchestrator lock", () => {
-  test("exactly three pairs, and the default is opus xhigh", () => {
-    expect([...ORCHESTRATOR_PAIRS].sort()).toEqual(["claude-agent/opus#medium", "claude-agent/opus#xhigh", "claude-agent/sonnet#xhigh"])
-    expect(ORCHESTRATOR_DEFAULT).toBe("claude-agent/opus#xhigh")
+// Runs the plugin setup against a models.json and gives the hooks it registered.
+const setupWith = async (content: unknown, session: any = {}) => {
+  const path = writeModels(content)
+  const old = process.env.OPENCODE_CONFIG_DIR
+  process.env.OPENCODE_CONFIG_DIR = path.replace(/\/swarm-delegation\/models\.json$/, "")
+  const registered: string[] = []
+  const hooks: Record<string, any> = {}
+  try {
+    await ModelAllowlistPlugin.setup({
+      tool: { hook: async (_n: string, fn: any) => ((hooks.tool = fn), registered.push("tool:execute.before")) },
+      ...(session === null
+        ? {}
+        : { session: { hook: async (n: string, fn: any) => ((hooks[n] = fn), registered.push(`session:${n}`)), ...session } }),
+    })
+  } catch (e) {
+    return { error: e as Error, registered, hooks, restore: () => {} }
+  }
+  const restore = () => {
+    if (old === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = old
+  }
+  return { error: undefined, registered, hooks, restore }
+}
+
+describe("orchestrator lock: no key, no lock", () => {
+  test("no key: parseModels gives no lock", () => {
+    expect(parseModels(withKeys({})).orchestrator).toBeUndefined()
+  })
+
+  test("an empty list: no lock", () => {
+    expect(parseModels(withKeys({ orchestrator_pairs: [] })).orchestrator).toBeUndefined()
+  })
+
+  test("no key: no lock hook is registered and ctx.session.hook is not needed", async () => {
+    for (const content of [{ models: baseModels }, { models: baseModels, orchestrator_pairs: [] }]) {
+      for (const session of [{}, null]) {
+        const r = await setupWith(content, session)
+        try {
+          expect(r.error).toBeUndefined()
+          expect(r.registered).toEqual(["tool:execute.before"])
+        } finally {
+          r.restore()
+        }
+      }
+    }
+  })
+
+  test("no key: an orchestrator call goes through check() and require_model_for, as before", async () => {
+    const r = await setupWith({ models: baseModels })
+    try {
+      // a call to the orchestrator with no model is not rewritten; a worker model is fine, a bad one is not
+      const noModel: any = { tool: "subagent", agent: "main", input: { agent: "orchestrator", prompt: "x" } }
+      r.hooks.tool(noModel)
+      expect("model" in noModel.input).toBe(false)
+      const ok: any = { tool: "subagent", agent: "main", input: { agent: "orchestrator", model: "p/cheap#low" } }
+      expect(() => r.hooks.tool(ok)).not.toThrow()
+      expect(ok.input.model).toBe("p/cheap#low")
+      expect(() => r.hooks.tool({ tool: "subagent", agent: "main", input: { agent: "orchestrator", model: "claude-agent/haiku#low" } })).toThrow(/is not allowed/)
+      expect(() => r.hooks.tool({ tool: "subagent", agent: "orchestrator", input: { agent: "general" } })).toThrow(/must set "model"/)
+    } finally {
+      r.restore()
+    }
+  })
+})
+
+describe("orchestrator lock: pairs in models.json", () => {
+  test("the pairs and the default are read from the file; no default means the first pair", () => {
+    const withDefault = lockOf({ orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/opus#xhigh" })
+    expect([...withDefault.pairs]).toEqual(PAIRS)
+    expect(withDefault.default).toBe("claude-agent/opus#xhigh")
+    expect(withDefault.defaultRef).toEqual({ providerID: "claude-agent", id: "opus", variant: "xhigh" })
+    const noDefault = lockOf({ orchestrator_pairs: PAIRS })
+    expect(noDefault.default).toBe("claude-agent/sonnet#xhigh")
+    expect(noDefault.defaultRef).toEqual({ providerID: "claude-agent", id: "sonnet", variant: "xhigh" })
+    // a model id may hold a slash: the provider is what comes before the first one
+    expect(lockOf({ orchestrator_pairs: ["host/org/model-x#high"] }).defaultRef).toEqual({ providerID: "host", id: "org/model-x", variant: "high" })
+  })
+
+  test("invalid values are an error", () => {
+    const bad: [Record<string, unknown>, RegExp][] = [
+      [{ orchestrator_pairs: "claude-agent/opus#xhigh" }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: {} }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: [5] }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: ["claude-agent/opus"] }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: ["opus#xhigh"] }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: ["a/b#c#d"] }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: ["a/b#"] }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: ["a/b# c"] }, /"orchestrator_pairs" must be a list/],
+      [{ orchestrator_pairs: PAIRS, orchestrator_default: 5 }, /"orchestrator_default" must be a/],
+      [{ orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/opus" }, /"orchestrator_default" must be a/],
+      [{ orchestrator_pairs: PAIRS, orchestrator_default: null }, /"orchestrator_default" must be a/],
+    ]
+    for (const [keys, re] of bad) expect(() => parseModels(withKeys(keys), "x.json")).toThrow(re)
+  })
+
+  test("a default that is not in the pairs is an error", () => {
+    expect(() => parseModels(withKeys({ orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/haiku#low" }))).toThrow(
+      /"orchestrator_default" \(claude-agent\/haiku#low\) must be one of "orchestrator_pairs"/,
+    )
+    // a default with no pairs is outside the pairs too
+    expect(() => parseModels(withKeys({ orchestrator_default: "claude-agent/opus#xhigh" }))).toThrow(/must be one of/)
+    expect(() => parseModels(withKeys({ orchestrator_pairs: [], orchestrator_default: "claude-agent/opus#xhigh" }))).toThrow(/must be one of/)
+  })
+
+  test("an invalid key makes the plugin fail on each call, like any other invalid models.json", async () => {
+    const r = await setupWith({ models: baseModels, orchestrator_pairs: "x" })
+    try {
+      expect(r.error).toBeUndefined()
+      expect(() => r.hooks.tool({ tool: "subagent", agent: "main", input: { agent: "orchestrator", model: "p/cheap#low" } })).toThrow(/"orchestrator_pairs" must be a list/)
+    } finally {
+      r.restore()
+    }
+  })
+
+  test("with pairs the setup registers the resolve hook, and it needs ctx.session.hook", async () => {
+    const r = await setupWith({ models: baseModels, orchestrator_pairs: PAIRS })
+    try {
+      expect(r.registered).toEqual(["tool:execute.before", "session:experimental.model.resolve"])
+    } finally {
+      r.restore()
+    }
+    const missing = await setupWith({ models: baseModels, orchestrator_pairs: PAIRS }, null)
+    try {
+      expect(missing.error?.message).toMatch(/no ctx\.session\.hook/)
+    } finally {
+      missing.restore()
+    }
   })
 
   test("the allowed pairs pass unchanged", () => {
-    for (const model of ORCHESTRATOR_PAIRS) {
+    const lock = lockOf({ orchestrator_pairs: PAIRS })
+    for (const model of PAIRS) {
       const input = { agent: "orchestrator", prompt: "x", model }
-      expect(lockOrchestratorCall(input)).toBe(input)
-      expect(lockOrchestratorCall({ ...input, sessionID: "ses_1" }).model).toBe(model)
+      expect(lockOrchestratorCall(input, lock)).toBe(input)
+      expect(lockOrchestratorCall({ ...input, sessionID: "ses_1" }, lock).model).toBe(model)
     }
-    expect(lockOrchestratorCall({ agent: "orchestrator", model: " claude-agent/opus#medium " }).model).toBe("claude-agent/opus#medium")
+    expect(lockOrchestratorCall({ agent: "orchestrator", model: " claude-agent/opus#medium " }, lock).model).toBe("claude-agent/opus#medium")
   })
 
-  test("haiku, deepseek and every other effort are rejected, also on a follow-up", () => {
+  test("any other model or effort is rejected, also on a follow-up", () => {
+    const lock = lockOf({ orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/opus#xhigh" })
     const bad = [
       "claude-agent/haiku#low",
-      "claude-agent/haiku#xhigh",
       "opencode-go/deepseek-v4.1-flash#high",
-      "opencode-go/deepseek-v4.1-flash#max",
-      "claude-agent/sonnet#low",
       "claude-agent/sonnet#medium",
-      "claude-agent/sonnet#high",
-      "claude-agent/sonnet#max",
       "claude-agent/sonnet",
       "claude-agent/opus#low",
-      "claude-agent/opus#high",
-      "claude-agent/opus#max",
       "claude-agent/opus",
-      "claude-agent/claude-opus-5#xhigh",
     ]
     for (const model of bad) {
-      expect(() => lockOrchestratorCall({ agent: "orchestrator", model })).toThrow(/not allowed for the orchestrator[\s\S]*opus#xhigh/)
-      expect(() => lockOrchestratorCall({ agent: "orchestrator", model, sessionID: "ses_1" })).toThrow(/not allowed/)
+      expect(() => lockOrchestratorCall({ agent: "orchestrator", model }, lock)).toThrow(/not allowed for the orchestrator[\s\S]*opus#xhigh/)
+      expect(() => lockOrchestratorCall({ agent: "orchestrator", model, sessionID: "ses_1" }, lock)).toThrow(/not allowed/)
     }
     for (const model of [5, null, {}, ["claude-agent/opus#xhigh"]]) {
-      expect(() => lockOrchestratorCall({ agent: "orchestrator", model })).toThrow(/must be a string/)
+      expect(() => lockOrchestratorCall({ agent: "orchestrator", model }, lock)).toThrow(/must be a string/)
     }
   })
 
-  test("a new orchestrator with no model gets opus xhigh; a follow-up with no model keeps its session model", () => {
-    expect(lockOrchestratorCall({ agent: "orchestrator", prompt: "x" })).toEqual({ agent: "orchestrator", prompt: "x", model: "claude-agent/opus#xhigh" })
-    expect(lockOrchestratorCall({ agent: "orchestrator", model: "  " }).model).toBe("claude-agent/opus#xhigh")
-    expect(lockOrchestratorCall({ agent: "orchestrator", sessionID: "" }).model).toBe("claude-agent/opus#xhigh")
-    const follow = lockOrchestratorCall({ agent: "orchestrator", sessionID: "ses_1", model: "" })
-    expect("model" in follow).toBe(false)
+  test("a new orchestrator with no model gets the default; a follow-up with no model keeps its session model", () => {
+    const lock = lockOf({ orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/opus#medium" })
+    expect(lockOrchestratorCall({ agent: "orchestrator", prompt: "x" }, lock)).toEqual({ agent: "orchestrator", prompt: "x", model: "claude-agent/opus#medium" })
+    expect(lockOrchestratorCall({ agent: "orchestrator", model: "  " }, lock).model).toBe("claude-agent/opus#medium")
+    expect(lockOrchestratorCall({ agent: "orchestrator", sessionID: "" }, lock).model).toBe("claude-agent/opus#medium")
+    expect("model" in lockOrchestratorCall({ agent: "orchestrator", sessionID: "ses_1", model: "" }, lock)).toBe(false)
+  })
+
+  test("no default: the first pair is used", () => {
+    const lock = lockOf({ orchestrator_pairs: ["provider-a/model-x#high", "provider-a/model-y#low"] })
+    expect(lockOrchestratorCall({ agent: "orchestrator" }, lock).model).toBe("provider-a/model-x#high")
+    const e: any = { agent: "orchestrator", kind: "primary", model: { providerID: "provider-a", id: "model-y", variant: "medium" } }
+    lockResolvedModel(e, lock)
+    expect(e.model).toEqual({ providerID: "provider-a", id: "model-x", variant: "high" })
   })
 
   test("the hook applies the lock by target agent, for any caller, and rewrites the input", async () => {
-    const path = writeModels({ models: { "p/cheap": { efforts: ["low"] } } })
-    const old = process.env.OPENCODE_CONFIG_DIR
-    process.env.OPENCODE_CONFIG_DIR = path.replace(/\/swarm-delegation\/models\.json$/, "")
+    const r = await setupWith({ models: baseModels, orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/opus#xhigh" })
     try {
-      let hook: any
-      let resolve: any
-      await ModelAllowlistPlugin.setup({
-        tool: { hook: async (_n: string, fn: any) => (hook = fn) },
-        session: { hook: async (n: string, fn: any) => n === "experimental.model.resolve" && (resolve = fn) },
-      })
       const e: any = { tool: "subagent", agent: "main", input: { agent: "orchestrator", prompt: "x" } }
-      hook(e)
+      r.hooks.tool(e)
       expect(e.input.model).toBe("claude-agent/opus#xhigh")
-      expect(() => hook({ tool: "subagent", agent: "main", input: { agent: "orchestrator", model: "claude-agent/haiku#low" } })).toThrow(/not allowed for the orchestrator/)
-      expect(() => hook({ tool: "subagent", input: { agent: "Orchestrator", model: "p/cheap#low" } })).toThrow(/not allowed for the orchestrator/)
+      expect(() => r.hooks.tool({ tool: "subagent", agent: "main", input: { agent: "orchestrator", model: "claude-agent/haiku#low" } })).toThrow(/not allowed for the orchestrator/)
+      expect(() => r.hooks.tool({ tool: "subagent", input: { agent: "Orchestrator", model: "p/cheap#low" } })).toThrow(/not allowed for the orchestrator/)
       // p/cheap is a worker model only: allowed for a worker, not for the orchestrator
-      expect(() => hook({ tool: "subagent", agent: "orchestrator", input: { agent: "general", model: "p/cheap#low" } })).not.toThrow()
-      expect(typeof resolve).toBe("function")
+      expect(() => r.hooks.tool({ tool: "subagent", agent: "orchestrator", input: { agent: "general", model: "p/cheap#low" } })).not.toThrow()
+      expect(typeof r.hooks["experimental.model.resolve"]).toBe("function")
     } finally {
-      if (old === undefined) delete process.env.OPENCODE_CONFIG_DIR
-      else process.env.OPENCODE_CONFIG_DIR = old
+      r.restore()
     }
   })
 
-  test("the worker allowlist is unchanged: haiku, deepseek, sonnet and opus workers pass", () => {
-    for (const model of ["claude-agent/haiku#low", "opencode-go/deepseek-v4.1-flash#low", "claude-agent/sonnet#medium", "claude-agent/opus#high", "claude-agent/opus#low"]) {
-      expect(() => check("orchestrator", { agent: "general", model }, workers)).not.toThrow()
+  test("the worker allowlist is unchanged by the lock", () => {
+    const list = parseModels(
+      JSON.stringify({
+        models: { "claude-agent/haiku": { efforts: ["low", "high"] }, "claude-agent/opus": { efforts: ["low", "xhigh"] } },
+        orchestrator_pairs: PAIRS,
+      }),
+    )
+    for (const model of ["claude-agent/haiku#low", "claude-agent/opus#low"]) {
+      expect(() => check("orchestrator", { agent: "general", model }, list)).not.toThrow()
     }
-    expect(() => check("orchestrator", { agent: "general" }, workers)).toThrow(/must set "model"/)
-    expect(() => check("orchestrator", { agent: "general", model: "claude-agent/fable#low" }, workers)).toThrow(/not allowed/)
+    expect(() => check("orchestrator", { agent: "general" }, list)).toThrow(/must set "model"/)
   })
 
   test("every orchestrator request is moved to an allowed pair; other agents and auxiliary requests are left alone", () => {
+    const lock = lockOf({ orchestrator_pairs: PAIRS, orchestrator_default: "claude-agent/opus#xhigh" })
     const ev = (agent: string, model: any, kind = "primary") => ({ sessionID: "s", agent, kind, model })
     for (const [model, kind] of [
       [{ providerID: "claude-agent", id: "haiku", variant: "low" }, "primary"],
@@ -251,23 +361,38 @@ describe("orchestrator lock", () => {
       [{ providerID: "claude-agent", id: "opus", variant: "low" }, undefined],
     ] as const) {
       const e: any = ev("orchestrator", model, kind as any)
-      lockResolvedModel(e)
+      lockResolvedModel(e, lock)
       expect(e.model).toEqual({ providerID: "claude-agent", id: "opus", variant: "xhigh" })
     }
-    for (const ref of ORCHESTRATOR_PAIRS) {
+    for (const ref of PAIRS) {
       const [p, rest] = ref.split("/")
       const [id, variant] = rest.split("#")
       const model = { providerID: p, id, variant }
       const e: any = ev("orchestrator", model)
-      lockResolvedModel(e)
+      lockResolvedModel(e, lock)
       expect(e.model).toBe(model)
     }
     const worker: any = ev("general", { providerID: "claude-agent", id: "haiku", variant: "low" })
-    lockResolvedModel(worker)
+    lockResolvedModel(worker, lock)
     expect(worker.model.id).toBe("haiku")
     const title: any = ev("orchestrator", { providerID: "claude-agent", id: "haiku" }, "title")
-    lockResolvedModel(title)
+    lockResolvedModel(title, lock)
     expect(title.model.id).toBe("haiku")
   })
 
+  test("the resolve hook reads the file on each request: it does nothing after the pairs are removed", async () => {
+    const r = await setupWith({ models: baseModels, orchestrator_pairs: PAIRS })
+    try {
+      const e: any = { agent: "orchestrator", kind: "primary", model: { providerID: "claude-agent", id: "haiku", variant: "low" } }
+      r.hooks["experimental.model.resolve"](e)
+      expect(e.model.id).toBe("sonnet")
+      const { writeFileSync } = await import("node:fs")
+      writeFileSync(modelsPath(), JSON.stringify({ models: baseModels }))
+      const again: any = { agent: "orchestrator", kind: "primary", model: { providerID: "claude-agent", id: "haiku", variant: "low" } }
+      r.hooks["experimental.model.resolve"](again)
+      expect(again.model.id).toBe("haiku")
+    } finally {
+      r.restore()
+    }
+  })
 })
