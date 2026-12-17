@@ -4,7 +4,7 @@ This suite has 20 end-to-end cases. They drive a real OpenCode with the swarm-de
 
 > **`--auto` warning.** Each case runs `opencode run --auto`. This command approves each tool call that is not explicitly denied. Real models then do actions on the machine without a prompt. For this reason, the scripts do not run unless `OPENCODE_CONFIG_DIR` points to a throwaway install. To accept a run on your real config, set `SD_ALLOW_REAL_CONFIG=1`.
 
-**These tests make real LLM calls.** They cost money and take time. Each case takes approximately 1 to 4 minutes. Cases 9, 11, 13, 18, 19 and 20 are slower. A full run takes approximately 40 to 60 minutes. Run only some cases, not all, unless you intend to run all.
+**These tests make real LLM calls.** They cost money and take time. Each case takes approximately 1 to 4 minutes. Cases 9, 11, 13, 18, 19 and 20 are slower. Case 20 is advanced, Opus-only: a default run of `run-all.sh` skips it. A full run takes approximately 40 to 60 minutes. Run only some cases, not all, unless you intend to run all.
 
 ## Requirements
 
@@ -28,7 +28,8 @@ This suite has 20 end-to-end cases. They drive a real OpenCode with the swarm-de
 ```sh
 tests/live/01-happy-path.sh              # one case
 tests/live/16-autoanswer.sh auto         # one subcase of case 16 (dry-run, no-match, hard-stop, auto or off)
-tests/live/run-all.sh                    # all 20, with a summary
+tests/live/run-all.sh                    # all cases except the advanced, Opus-only case 20, with a summary
+tests/live/run-all.sh --with-opus-only   # all 20
 tests/live/run-all.sh --fast             # skip the slow cases (9, 11, 13, 18, 19, 20)
 tests/live/run-all.sh --no-advanced      # skip the advanced cases (9, 13, 18, 19, 20)
 tests/live/run-all.sh 01 02 06           # only these
@@ -93,7 +94,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 17 | `17-no-offer.sh` | A question about the state of a thing ("Do we have the greeting plugged in?") whose full answer needs a second read-only check (the installed copy against the source, which differ). No text of main says that it did not check, or offers to check. The answer says that the copies differ. The check is a regex on the text, so a pass or fail can come from the wording. Run it several times when you judge a prompt change |
 | 18 | `18-orchestrator-lock.sh` | Slow, advanced (private server). Needs `orchestrator_pairs` in `models.json`: without it, the case prints `SKIP: no orchestrator_pairs in models.json` and exits 0. A: main dispatches a small task; the orchestrator session and each of its requests are on an allowed pair, by default the `orchestrator_default` (or the first pair). B: orchestrator sessions made through the API on up to three worker models outside the pairs; no request runs on those models, and a model of the provider of the default runs on the default. Reads the model of each assistant message in the session DB |
 | 19 | `19-discuss-first.sh` | Slow, advanced (wording-dependent). Three parts, each in its own root session. A: an under-specified request ("Make the notes better.") gets no orchestrator and no subagent call except `explore`, at least one `?` in the text of main, and `notes.txt` unchanged. B: `discuss: create hello.txt containing hi.` gets no orchestrator and no `hello.txt`. C: a settled parallel request without a keyword ("the plan is settled, go ahead") dispatches an orchestrator in turn 1. If turn 1 has no dispatch, the case sends a second turn, "go", with `-s` and checks the dispatch then. The script prints which path happened. At least 2 workers, and `a.txt`, `b.txt`, `c.txt` exist |
-| 20 | `20-phases.sh` | Slow, advanced (wording-dependent). `app.sh` loads one of two config files (random for each run, the other is a decoy, both `PORT=3000`). `swarm this:` find the loaded file and set `PORT=8080` in it. The first worker only investigates (`explore`, or no edit, write or patch call). A later `general` worker starts after the first worker finished. Its brief (read with `sd_briefs`) names the loaded file. The loaded file has `PORT=8080` and the decoy is unchanged. On a failure the script prints the brief order |
+| 20 | `20-phases.sh` | Slow, advanced, Opus-only. A default `run-all.sh` skips it: use `--with-opus-only`, or run the script directly. It passed live only with the orchestrator on `claude-agent/opus#xhigh` (2 of 2 runs). With the orchestrator on `claude-agent/sonnet#medium`, it passed 0 of 5 runs, and 0 of 2 runs after the last prompt fix. `app.sh` loads one of two config files (random for each run, the other is a decoy, both `PORT=3000`). `swarm this:` find the loaded file and set `PORT=8080` in it. The first worker only investigates (`explore`, or no edit, write or patch call). A later `general` worker starts after the first worker finished. Its brief (read with `sd_briefs`) names the loaded file. The loaded file has `PORT=8080` and the decoy is unchanged. On a failure the script prints the brief order |
 
 ## Results of the integration run
 

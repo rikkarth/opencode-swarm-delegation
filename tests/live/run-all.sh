@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Run the live cases one after another and print a summary.
-# Usage: run-all.sh [--fast] [--no-advanced] [CASE...]
+# Usage: run-all.sh [--fast] [--no-advanced] [--with-opus-only] [CASE...]
 #   --fast          skip the slow cases (9, 11, 13, 18, 19, 20)
 #   --no-advanced   skip the advanced cases: private server or wording-dependent (9, 13, 18, 19, 20)
+#   --with-opus-only  also run the advanced, Opus-only cases (20). A run without this flag skips them.
 #   CASE            run only these scripts, e.g. 01 02 06
 # Needs OPENCODE_CONFIG_DIR (a throwaway config with swarm-delegation installed). Real LLM calls.
 set -euo pipefail
@@ -10,13 +11,15 @@ set -euo pipefail
 dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 fast=0
 advanced=1
+opus_only=0
 picked=()
 for arg in "$@"; do
   case "$arg" in
     --fast) fast=1 ;;
     --no-advanced) advanced=0 ;;
+    --with-opus-only) opus_only=1 ;;
     -h | --help)
-      sed -n '2,7p' "${BASH_SOURCE[0]}"
+      sed -n '2,8p' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *) picked+=("$arg") ;;
@@ -38,6 +41,11 @@ for script in "$dir"/[0-9][0-9]-*.sh; do
     fi
     if [ "$advanced" -eq 0 ]; then
       case "$num" in 09 | 13 | 18 | 19 | 20) continue ;; esac
+    fi
+    # advanced, Opus-only: these cases pass live only with the orchestrator on an Opus model at
+    # high effort (claude-agent/opus#xhigh). A default run skips them. Name a case to run it alone.
+    if [ "$opus_only" -eq 0 ]; then
+      case "$num" in 20) continue ;; esac
     fi
   fi
   start="$(date +%s)"
