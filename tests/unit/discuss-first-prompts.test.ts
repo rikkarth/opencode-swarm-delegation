@@ -123,6 +123,15 @@ describe("discuss first: an unsettled request is never acted on", () => {
   })
 })
 
+describe("discuss first: dispatched work is not done twice", () => {
+  test("main never does dispatched work itself", () => {
+    expect(main).toContain('When the gate passes or the user said "swarm this", dispatch: never do that work yourself, also if it is small, and make no edit for a task that you dispatched.')
+  })
+  test("the orchestrator investigates first when the task must find what to change", () => {
+    expect(orch).toContain('A task that must first find what to change (for example "find which file X loads, then change it") depends on findings: the investigate unit comes first.')
+  })
+})
+
 describe("discuss first: critical older rules", () => {
   test("main keeps its silence, relay, voice, one-orchestrator and model rules", () => {
     for (const s of [
@@ -165,9 +174,11 @@ describe("discuss first: critical older rules", () => {
 
 // The auto-answer section adds 475 words to main and 22 words to the orchestrator, and the
 // orchestrator line "a follow-up that needs a write goes to a writer" adds 34 more.
+// The live-gate fixes add 31 words to main ("dispatch: never do that work yourself") and 27 words
+// to the orchestrator (a task that must first find what to change).
 // The caps below add exactly that difference to the discuss-first caps.
-const AUTOANSWER_WORDS_MAIN = 475
-const AUTOANSWER_WORDS_ORCH = 22 + 34
+const AUTOANSWER_WORDS_MAIN = 475 + 31
+const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27
 
 describe("prompt size", () => {
   test("main is not longer than before the change (2492 words, plus the auto-answer section)", () => {
