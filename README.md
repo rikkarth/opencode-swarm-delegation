@@ -80,7 +80,7 @@ Non-interactive install. Replace the refs with your refs from `opencode models`:
 ./install.sh \
   --models "<ref-1>#low,high=search and simple edits;<ref-2>#low,medium,high=normal coding;<ref-3>#medium,high=hard problems" \
   --main-model <ref-2>#medium \
-  --orchestrator-model claude-agent/opus#xhigh
+  --orchestrator-model <ref-2>#medium
 # or: --models-file my-models.json   (shape: config/models.example.json)
 ```
 
@@ -102,7 +102,7 @@ Each `<ref-n>` is a `provider/model` ref. Write it exactly as `opencode models` 
 | `--models SPEC` | Worker models: `ref#efforts=when to use`, joined with `;`. Put the cheapest model first. The `=...` part is optional |
 | `--models-file FILE` | A `models.json` file (see `config/models.example.json`) |
 | `--main-model REF[#EFFORT]` | The model for `main`. Default: your default model |
-| `--orchestrator-model REF#EFFORT` | The model for the orchestrator: `claude-agent/sonnet#xhigh`, `claude-agent/opus#medium` or `claude-agent/opus#xhigh` (see [Orchestrator lock](#orchestrator-lock)). Default: `claude-agent/opus#xhigh`. A re-run keeps an allowed pair. `--force` does not accept another model |
+| `--orchestrator-model REF[#EFFORT]` | The model for the orchestrator. Default: your default model. If `models.json` has `orchestrator_pairs`, the model must be one of those pairs, also with `--force` (see [Optional: lock the orchestrator model](#optional-lock-the-orchestrator-model)) |
 
 If you give no model flags and there is no `models.json`, the installer shows the output of `opencode models` and asks you to select.
 
@@ -160,7 +160,7 @@ If the commands are not installed, the prompts skip these checks. `swarm-abort` 
 ./install.sh --check            # exit 0: equal. exit 1: lists what differs. exit 2: it could not check
 ```
 
-`--check` writes nothing. It compares what is installed with this repo: the five plugins, the four `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `default_agent` (if the installer set it), `experimental.subagent_depth`, the orchestrator lock (`agents.orchestrator.model` is one of the three pairs; the pairs themselves are in the plugin, which must equal the repo), `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
+`--check` writes nothing. It compares what is installed with this repo: the five plugins, the four `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `default_agent` (if the installer set it), `experimental.subagent_depth`, the orchestrator lock (only when `models.json` has `orchestrator_pairs`: `agents.orchestrator.model` must be one of the pairs), `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
 
 ## Use
 
@@ -200,21 +200,46 @@ The `<provider>/<model>` refs in this example are placeholders. Use refs from `o
 - `efforts` are the variants that a worker call can use (`provider/model#effort`). A model without `efforts` accepts no effort. The plugin ignores keys that start with `_`.
 - `use` is a hint for the prompt of the orchestrator.
 - `require_model_for` lists the agents that must set a model on each worker call. If the model lists efforts, these agents must also set an effort. Other agents can omit the model.
+- `orchestrator_pairs` and `orchestrator_default` are optional. They lock the orchestrator model. See [Optional: lock the orchestrator model](#optional-lock-the-orchestrator-model).
 - `quiet_max_wait_minutes` is optional. It is a positive number. The default is 45, the same as the worker time budget in the orchestrator prompt. It is the maximum time that `orchestrator-quiet` holds an orchestrator for its workers. At the timeout, the orchestrator goes idle, the plugin logs a warning, and the normal report goes to `main`. If your workers run for more than 45 minutes, increase the value.
 - `model-allowlist.ts` reads the file on each `subagent` call. Thus, your edits apply without a restart. If the file is missing, the call fails, and the error gives the path.
 - The allowlist fails closed. It rejects a `model` that is not a string. It treats a call without an agent id as restricted. If the host does not have the `tool.hook` API, the setup throws an error. In all these cases, the call does not go through.
 - The orchestrator selects from a menu. The installer puts this menu in the prompt of the orchestrator (`{{MODEL_MENU}}`). After you edit `models.json` manually, run `./install.sh --models-file <file>` again. Then the prompt agrees with the file.
 
-### Orchestrator lock
+### Optional: lock the orchestrator model
 
-The orchestrator runs only on one of three model+effort pairs: `claude-agent/sonnet#xhigh`, `claude-agent/opus#medium` or `claude-agent/opus#xhigh`. The default is `claude-agent/opus#xhigh`. The pairs are in the code of `model-allowlist.ts` (and `lib/install.py`), not in `models.json`, so a config edit cannot widen them. The worker allowlist does not change.
+By default, the orchestrator has no lock. It runs on the model that you give to the installer, or on your default model.
 
-- The installer writes the pair in `agents.orchestrator.model`. A model outside the pairs is replaced with `claude-agent/opus#xhigh` on the next install, and `--check` reports it as drift.
-- The `main` prompt sets that pair as `model` on every orchestrator call, new or follow-up.
-- `model-allowlist` rejects a subagent call to the orchestrator with any other model. A new orchestrator call with no model gets `claude-agent/opus#xhigh`. A follow-up with no model keeps the model of the session.
-- `model-allowlist` also hooks `experimental.model.resolve`. Each request of an orchestrator session that is not on a pair runs on `claude-agent/opus#xhigh`. This covers Code Mode `agent()`, a model that you pick by hand, and sessions made through the API. Core allows only a model of the same provider here. Thus, an orchestrator session on another provider (for example DeepSeek) fails its requests. It does not run on that model.
+To lock it, add two keys to `models.json`:
 
-The lock needs the `claude-agent` provider. Without it, the orchestrator cannot run.
+```json
+"orchestrator_pairs": ["provider-a/model-x#high", "provider-a/model-y#low"],
+"orchestrator_default": "provider-a/model-x#high"
+```
+
+- `orchestrator_pairs` is a list of `provider/model#effort` refs. The orchestrator can use only these pairs.
+- `orchestrator_default` is optional. It must be one of the pairs. If you do not set it, the default is the first pair.
+- An invalid value is an error. The installer refuses the file. The plugin fails each subagent call. Invalid means: not a list, a ref that is not `provider/model#effort`, or a default that is not one of the pairs.
+- Do not put the example refs in your file. Use pairs that `opencode models` lists.
+
+Without `orchestrator_pairs` (no key, or an empty list):
+
+- There is no lock.
+- The plugin does not hook model requests. It does not need `ctx.session.hook`.
+- A call to the orchestrator goes through the worker allowlist, like each other call. The orchestrator must set a model and an effort if `require_model_for` lists it.
+- The installer uses `--orchestrator-model` as you give it.
+
+With `orchestrator_pairs`:
+
+- The installer writes the default in `agents.orchestrator.model`.
+- `--orchestrator-model` must be one of the pairs. `--force` does not change this.
+- A re-run keeps a model that is one of the pairs. It replaces any other model with the default. `--check` reports such a model as drift.
+- The `main` prompt tells `main` to set an allowed pair as `model` on each orchestrator call, new or follow-up.
+- `model-allowlist` rejects a subagent call to the orchestrator with any other model. A new call with no model gets the default. A follow-up with no model keeps the model of the session.
+- `model-allowlist` also hooks `experimental.model.resolve`. Each request of an orchestrator session that is not on a pair runs on the default. This covers Code Mode `agent()`, a model that you pick by hand, and sessions made through the API. Core allows only a model of the same provider here. A session on another provider fails its requests. It does not run on that model.
+- The plugin reads the pairs on each call. It registers the `experimental.model.resolve` hook when it starts. Restart OpenCode after you add the first pairs.
+- The pairs are in `models.json`. Each person who can edit that file can change the lock.
+- The worker allowlist does not change.
 
 ### Default agent and depth
 
@@ -346,10 +371,10 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 
 | Path | Purpose |
 |---|---|
-| `config/agents.json` | The fragment that the installer merges into `opencode.json`. Placeholders: `{{MAIN_MODEL}}` (an empty value removes the `model` key, and `main` then uses your default model), `{{ORCHESTRATOR_MODEL}}` (always one of the locked pairs), `{{ORCHESTRATOR_PAIRS}}`, `{{ORCHESTRATOR_DEFAULT}}`, `{{MODEL_MENU}}` |
+| `config/agents.json` | The fragment that the installer merges into `opencode.json`. Placeholders: `{{MAIN_MODEL}}`, `{{ORCHESTRATOR_MODEL}}` (an empty value removes the `model` key, and the agent then uses your default model), `{{MODEL_MENU}}`, `{{ORCHESTRATOR_RULE}}` (the orchestrator lock rule of the `main` prompt: empty when `models.json` has no `orchestrator_pairs`) |
 | `config/models.example.json` | The allowlist template (the `provider-a` and `provider-b` refs are placeholders) |
 | `plugins/autoanswer.ts` | Gives `main` the auto-answer settings with each ACTION. Checks and logs each auto-answer. Refuses hard-stop items |
-| `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist. Locks the orchestrator to its three pairs |
+| `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist. Optional: locks the orchestrator to the pairs in `models.json` |
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
 | `plugins/swarm-watchdog.ts` | Writes a board of the running sessions. Warns `main` and the parent when a subagent runs for a long time with no sign of progress. It never stops a session |
@@ -377,7 +402,7 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 | Plugin | Hook | Job |
 |---|---|---|
 | `autoanswer.ts` | session `context`, tool `execute.before`, event `session.text.ended` | Add the auto-answer settings to each ACTION report in the request of `main`. Check and log each auto-answer call. Log each dry-run line. |
-| `model-allowlist.ts` | tool `execute.before`, session `experimental.model.resolve` | Reject worker calls that use a model or effort that is not allowed. Keep the orchestrator on its three pairs. |
+| `model-allowlist.ts` | tool `execute.before`, session `experimental.model.resolve` | Reject worker calls that use a model or effort that is not allowed. Keep the orchestrator on its pairs (only if `models.json` has `orchestrator_pairs`). |
 | `orchestrator-quiet.ts` | session `experimental.idle` | Hold progress while workers run. Send each new ACTION to `main` one time. |
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
 | `swarm-watchdog.ts` | event stream and a timer | Write a board of the running sessions. Warn about a subagent with no sign of progress. Never stop a session. |
@@ -410,7 +435,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   - `main` speaks as one assistant. It does not name workers.
   - `main` sends each task to one orchestrator.
   - `main` sends each request to create or change a file to an orchestrator. A shell command of `main` can still change a file. Only the prompt stops this.
-  - The orchestrator selects a worker model. (Its own model is enforced: see [Orchestrator lock](#orchestrator-lock).)
+  - The orchestrator selects a worker model. (Its own model is enforced only if you set `orchestrator_pairs`: see [Optional: lock the orchestrator model](#optional-lock-the-orchestrator-model).)
   - The orchestrator sends the ACTION first.
   - The orchestrator dispatches first. It uses its own tools (read, grep, glob and one read-only `execute` get call) only after a worker reports. Nothing blocks its other `execute` calls.
   - The `SERVICES:` rule is prompt-only. It sends a worker to the MCP, skill or CLI of a named product before the browser.
@@ -419,9 +444,9 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
 - **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort`. It also tells `main` to act on a `WATCHDOG:` line only when the stuck session is an orchestrator. If a worker is stuck, its orchestrator acts and `main` writes nothing. Nothing enforces these rules. A model can ignore them.
-- **Orchestrator lock limits.** `experimental.model.resolve` is an experimental hook. The lock does not cover the `title` and `generate` requests of an orchestrator session (no tools, not the agent loop). It does not cover `main`: its model is your choice. It cannot move a session on another provider to `claude-agent`: such a session fails instead. A session that runs now keeps its model until its next request; a new install needs a new session.
+- **Orchestrator lock limits** (only if `models.json` has `orchestrator_pairs`). `experimental.model.resolve` is an experimental hook. The plugin registers it when it starts, so a restart is needed after you add the first pairs. The lock does not cover the `title` and `generate` requests of an orchestrator session (no tools, not the agent loop). It does not cover `main`: its model is your choice. It cannot move a session on another provider to the provider of the default pair: such a session fails instead. A session that runs now keeps its model until its next request; a new install needs a new session.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
-- **Codemode `agent()` and `llm()` skip the worker allowlist.** The worker check runs only on the subagent tool. (The orchestrator lock covers `agent()` through `experimental.model.resolve`.) This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
+- **Codemode `agent()` and `llm()` skip the worker allowlist.** The worker check runs only on the subagent tool. (The optional orchestrator lock covers `agent()` through `experimental.model.resolve`.) This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
 - **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.
 - **Automations deny subagents** (`core/src/automation.ts` gives an unattended `subagent` deny). Thus, unattended automation runs cannot use this setup.
 - **An interrupt of an idle `main` does not get to the workers.** Interrupt the orchestrator, or stop `opencode run`.
