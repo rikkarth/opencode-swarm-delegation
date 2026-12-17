@@ -39,7 +39,7 @@ assert d.get("theme") == "mine" and d.get("later") == "also mine", f"user edits 
 assert d["watcher"] == {"ignore": ["x"]}
 assert "default_agent" not in d and "agents" not in d and "experimental" not in d, f"our keys left: {d}"
 PY
-[ ! -e "$c/swarm-delegation" ] || fail "manifest dir left behind"
+[ "$(ls -A "$c/swarm-delegation")" = autoanswer.json ] || fail "uninstall left more than autoanswer.json: $(ls -A "$c/swarm-delegation")"
 [ ! -e "$c/plugins" ] || fail "plugins left behind: $(ls -A "$c/plugins")"
 
 # --- swarm-watchdog: an edited watchdog.json survives a re-install and an uninstall
@@ -157,7 +157,7 @@ printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
 "$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
 rm -- "$c/opencode.json"
 "$inst" --config-dir "$c" --uninstall > /dev/null
-[ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation" ] || fail "files left after uninstall with no config: $(ls -A "$c")"
+[ ! -e "$c/plugins" ] && [ "$(ls -A "$c/swarm-delegation")" = autoanswer.json ] || fail "files left after uninstall with no config: $(ls -A "$c")"
 [ ! -e "$c/opencode.json" ] || fail "uninstall created opencode.json"
 
 # --- finding 14: uninstall removes our keys in place and keeps the user's formatting
@@ -295,7 +295,7 @@ grep -q 'overlay.json is your local overlay' <<< "$out" || fail "uninstall did n
 cmp -s -- "$c/swarm-delegation/overlay.json" "$work/overlay-original.json" || fail "uninstall changed or removed overlay.json"
 ! grep -q '"agents"' "$c/opencode.json" || fail "uninstall left the agents: $(cat "$c/opencode.json")"
 [ ! -e "$c/plugins" ] || fail "uninstall with an overlay left the plugins"
-[ "$(ls -A "$c/swarm-delegation")" = overlay.json ] || fail "uninstall left more than overlay.json: $(ls -A "$c/swarm-delegation")"
+[ "$(find "$c/swarm-delegation" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" = "autoanswer.json overlay.json " ] || fail "uninstall left more than autoanswer.json and overlay.json: $(ls -A "$c/swarm-delegation")"
 # A removed overlay: the next install gives the agents without the heading.
 c="$(fresh overlay-removed)"
 mkdir -p -- "$c/swarm-delegation"
@@ -316,6 +316,67 @@ for bad in '{"main": ' '["x"]' '{"main": 1}' '{"main": ["ok", 2]}' '{"worker": "
   [ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation/manifest.json" ] || fail "a bad overlay ($bad) still wrote files"
   [ "$(cat "$c/opencode.json")" = "$(printf '{\n  "a": 1\n}')" ] || fail "a bad overlay ($bad) changed the config"
   [ "$(cat "$c/swarm-delegation/overlay.json")" = "$bad" ] || fail "the installer changed a bad overlay"
+done
+
+# --- auto-answer: swarm-delegation/autoanswer.json is the user's file
+aa_default() { # cfg-dir: the file has the defaults of the installer
+  python3 - "$1/swarm-delegation/autoanswer.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["mode"] == "dry-run" and d["rules"] == [], d
+assert len(d["examples"]) == 2 and all(set(e) >= {"id", "when", "answer"} for e in d["examples"]), d
+PY
+}
+c="$(fresh autoanswer)"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" --dry-run)"
+grep -q 'Auto-answer: .*autoanswer.json (will be created: mode dry-run, active rules: 0)' <<< "$out" || fail "the dry run does not show autoanswer.json: $out"
+grep -Eq 'create +.*/swarm-delegation/autoanswer.json' <<< "$out" || fail "the dry-run file plan does not list autoanswer.json"
+[ ! -e "$c/swarm-delegation" ] || fail "the dry run wrote autoanswer.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+aa_default "$c"
+[ "$(mode_of "$c/swarm-delegation/autoanswer.json")" = 600 ] || fail "autoanswer.json is not 0600"
+! grep -q autoanswer.json "$c/swarm-delegation/manifest.json" || fail "the manifest lists autoanswer.json"
+[ -f "$c/plugins/autoanswer.ts" ] || fail "autoanswer.ts not installed"
+grep -q '"plugins/autoanswer.ts"' "$c/swarm-delegation/manifest.json" || fail "autoanswer.ts not in the manifest"
+# The edit of the user survives a re-run and --force. The output shows the mode and the rules.
+printf '{"mode": "auto", "rules": [{"id": "fmt", "when": "asks which format", "answer": "Use format B."}]}\n' > "$c/swarm-delegation/autoanswer.json"
+cp -- "$c/swarm-delegation/autoanswer.json" "$work/aa-edited.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models")"
+grep -q "Nothing to do" <<< "$out" || fail "an edited autoanswer.json made the re-run change something"
+grep -q '(mode auto, active rules: 1)' <<< "$out" || fail "the re-run does not show the mode and the rules: $out"
+"$inst" --config-dir "$c" --no-detect --models "$models" --force > /dev/null
+cmp -s -- "$c/swarm-delegation/autoanswer.json" "$work/aa-edited.json" || fail "--force changed autoanswer.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" --dry-run)"
+grep -Eq 'keep +.*/swarm-delegation/autoanswer.json' <<< "$out" || fail "the dry run does not show keep for autoanswer.json"
+# A removed file is created again with the defaults.
+rm -- "$c/swarm-delegation/autoanswer.json"
+"$inst" --config-dir "$c" --no-detect --models "$models" > /dev/null
+aa_default "$c"
+# A hard-stop rule gives a warning. The install continues.
+printf '{"mode": "auto", "rules": [{"id": "ship", "when": "asks whether to deploy", "answer": "Yes."}]}\n' > "$c/swarm-delegation/autoanswer.json"
+out="$("$inst" --config-dir "$c" --no-detect --models "$models" 2>&1)" || fail "a hard-stop rule stopped the install: $out"
+grep -q 'rule 1 "ship" is about "production or deploys", a hard-stop category' <<< "$out" || fail "no hard-stop warning: $out"
+grep -q '(mode auto, active rules: 0)' <<< "$out" || fail "the hard-stop rule counts as active: $out"
+# --uninstall keeps the file and the log, and says so.
+cp -- "$c/swarm-delegation/autoanswer.json" "$work/aa-edited.json"
+printf '{"rule": "fmt", "sent": false}\n' > "$c/swarm-delegation/autoanswer.log.jsonl"
+out="$("$inst" --config-dir "$c" --uninstall)"
+grep -q 'autoanswer.json holds your auto-answer settings. The installer does not remove it.' <<< "$out" || fail "uninstall did not tell that it kept autoanswer.json: $out"
+grep -q 'autoanswer.log.jsonl is the auto-answer log. The installer does not remove it.' <<< "$out" || fail "uninstall did not tell that it kept the log: $out"
+cmp -s -- "$c/swarm-delegation/autoanswer.json" "$work/aa-edited.json" || fail "uninstall changed or removed autoanswer.json"
+[ -s "$c/swarm-delegation/autoanswer.log.jsonl" ] || fail "uninstall removed the log"
+[ ! -e "$c/plugins" ] || fail "uninstall left the plugins"
+# A bad file is refused, with a clear error, and nothing is written.
+for bad in '{"mode": ' '["x"]' '{"mode": "on"}' '{"mode": "auto", "rules": {}}'; do
+  c="$(fresh autoanswer-bad)"
+  mkdir -p -- "$c/swarm-delegation"
+  printf '{\n  "a": 1\n}\n' > "$c/opencode.json"
+  printf '%s\n' "$bad" > "$c/swarm-delegation/autoanswer.json"
+  expect_fail "$inst" --config-dir "$c" --no-detect --models "$models" --force
+  grep -q 'autoanswer.json' <<< "$out" || fail "the error for autoanswer.json $bad does not name the file: $out"
+  [ ! -e "$c/plugins" ] && [ ! -e "$c/swarm-delegation/manifest.json" ] || fail "a bad autoanswer.json ($bad) still wrote files"
+  [ "$(cat "$c/opencode.json")" = "$(printf '{\n  "a": 1\n}')" ] || fail "a bad autoanswer.json ($bad) changed the config"
+  [ "$(cat "$c/swarm-delegation/autoanswer.json")" = "$bad" ] || fail "the installer changed a bad autoanswer.json"
 done
 
 echo "installer hardening test: ok"

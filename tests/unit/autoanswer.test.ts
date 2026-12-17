@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -97,6 +98,19 @@ describe("config parsing", () => {
     expect(cfg.problems).toEqual([])
   })
 
+  test("the installer default (examples only) has no active rule", () => {
+    const out = spawnSync("python3", ["-I", "-c", "import sys, json; sys.path.insert(0, 'lib'); import install; print(json.dumps(install.AUTOANSWER_DEFAULTS))"], {
+      cwd: join(import.meta.dir, "../.."),
+      encoding: "utf8",
+    })
+    const cfg = parseConfig(out.stdout)
+    expect(cfg.mode).toBe("dry-run")
+    expect(cfg.rules).toEqual([])
+    expect(cfg.problems).toEqual([])
+    // The examples are safe: none matches a hard-stop category.
+    for (const ex of JSON.parse(out.stdout).examples) expect(hardStop(`${ex.when}\n${ex.answer}`)).toBeUndefined()
+  })
+
   test("rules with wrong types or missing fields are ignored, one problem each", () => {
     const bad = [
       "text",
@@ -165,6 +179,15 @@ describe("hard stop", () => {
     expect(cfg.problems).toHaveLength(2)
     expect(cfg.problems[0]).toContain('"production or deploys", a hard-stop category')
     expect(cfg.problems[1]).toContain('"deleting or overwriting data"')
+  })
+
+  test("the installer has the same hard-stop list", () => {
+    const out = spawnSync("python3", ["-I", "-c", "import sys, json; sys.path.insert(0, 'lib'); import install; print(json.dumps(install.HARD_STOP))"], {
+      cwd: join(import.meta.dir, "../.."),
+      encoding: "utf8",
+    })
+    expect(out.status).toBe(0)
+    expect(JSON.parse(out.stdout)).toEqual(HARD_STOP)
   })
 })
 

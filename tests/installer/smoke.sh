@@ -30,12 +30,14 @@ assert "p/cheap (#low|high): simple" in d["agents"]["orchestrator"]["system"]
 assert "{{" not in d["agents"]["orchestrator"]["system"]
 PY
 
-for plugin in model-allowlist subagent-cascade orchestrator-quiet swarm-watchdog; do
+for plugin in autoanswer model-allowlist subagent-cascade orchestrator-quiet swarm-watchdog; do
   cmp -s -- "$ROOT/plugins/$plugin.ts" "$OPENCODE_CONFIG_DIR/plugins/$plugin.ts" || fail "plugin $plugin.ts not installed"
 done
 [ -f "$OPENCODE_CONFIG_DIR/swarm-delegation/watchdog.json" ] || fail "watchdog.json not written"
 grep -q '"swarm-delegation/watchdog.json"' "$OPENCODE_CONFIG_DIR/swarm-delegation/manifest.json" || fail "watchdog.json not in the manifest"
 grep -q '"plugins/swarm-watchdog.ts"' "$OPENCODE_CONFIG_DIR/swarm-delegation/manifest.json" || fail "swarm-watchdog.ts not in the manifest"
+grep -q '"mode": "dry-run"' "$OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.json" || fail "autoanswer.json not written with mode dry-run"
+! grep -q 'autoanswer.json' "$OPENCODE_CONFIG_DIR/swarm-delegation/manifest.json" || fail "the manifest lists autoanswer.json"
 
 out="$("$ROOT/install.sh" --no-detect --models "$models" --main-model p/strong#high)"
 grep -q "Nothing to do" <<< "$out" || fail "the second run changed something"
@@ -56,5 +58,6 @@ if "$ROOT/install.sh" --config-dir "$jsonc" --no-detect --models "$models" > /de
 "$ROOT/install.sh" --uninstall > /dev/null
 cmp -s -- "$OPENCODE_CONFIG_DIR/opencode.json" "$work/original.json" || fail "uninstall did not restore the original file"
 [ ! -e "$OPENCODE_CONFIG_DIR/plugins" ] || fail "uninstall did not remove the plugins"
-[ ! -e "$OPENCODE_CONFIG_DIR/swarm-delegation" ] || fail "uninstall left swarm-delegation: $(ls -A "$OPENCODE_CONFIG_DIR/swarm-delegation")"
+# Only the auto-answer settings of the user stay.
+[ "$(ls -A "$OPENCODE_CONFIG_DIR/swarm-delegation")" = autoanswer.json ] || fail "uninstall left more than autoanswer.json: $(ls -A "$OPENCODE_CONFIG_DIR/swarm-delegation")"
 echo "installer smoke test: ok"

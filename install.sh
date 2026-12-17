@@ -41,6 +41,14 @@ A value can also be a list of lines. The installer adds each text at the end of 
 that agent, under the heading "# Local rules". The overlay shows in the --dry-run diff. The installer
 never writes or removes overlay.json, also not with --force or --uninstall. After you edit the file,
 run install.sh again.
+
+Auto-answer: <config dir>/swarm-delegation/autoanswer.json holds the rules that let main answer a
+routine ACTION for you. If the file is missing, the installer creates it with mode "dry-run", no
+active rules and two example rules that are not active. The installer never replaces or removes the
+file, also not with --force or --uninstall. It also keeps the log, autoanswer.log.jsonl. The
+installer refuses a file that is not valid JSON, that has an unknown "mode", or whose "rules" is not
+a list. It warns about a rule that the plugin ignores. The plugin reads the file at each request:
+after an edit, you do not run install.sh again.
 USAGE
 }
 

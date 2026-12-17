@@ -2,12 +2,14 @@
 """Worker for install.sh: merge opencode-swarm-delegation into an OpenCode config dir.
 
 Subcommands (called by install.sh, not meant to be run by hand):
-  install    merge agents, copy plugins, write models.json and watchdog.json, write the manifest
+  install    merge agents, copy plugins, write models.json and watchdog.json, write the manifest,
+             create autoanswer.json if it is missing
   uninstall  remove what the manifest says was added, and only if it is unchanged
 
 Everything is plain JSON + stdlib. Nothing here reads secrets: only opencode.json keys named
 default_agent, experimental.subagent_depth and agents.main/orchestrator are touched or compared.
 The optional swarm-delegation/overlay.json is read only: its text goes at the end of the agent prompts.
+swarm-delegation/autoanswer.json is the user's: the installer creates it once, then only reads and checks it.
 """
 
 import argparse
@@ -23,7 +25,7 @@ import stat
 import sys
 import tempfile
 
-PLUGINS = ["model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts", "swarm-watchdog.ts"]
+PLUGINS = ["autoanswer.ts", "model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts", "swarm-watchdog.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
 MANIFEST_DIR = "swarm-delegation"
 # The swarm-watchdog plugin writes this file with its defaults when it is missing. The installer
@@ -38,6 +40,54 @@ MANIFEST_KEYS = {"default_agent", "experimental.subagent_depth"}
 # The optional local overlay: the user's extra prompt text. The installer never writes or removes it.
 OVERLAY_FILE = "overlay.json"
 OVERLAY_HEADING = "# Local rules"
+# Auto-answer settings: the user's file. The installer creates it with AUTOANSWER_DEFAULTS when it is
+# missing, and never replaces or removes it. The manifest does not list it, so --uninstall keeps it.
+# The plugin writes the log; the installer never removes the log.
+AUTOANSWER_FILE = "autoanswer.json"
+AUTOANSWER_LOG = "autoanswer.log.jsonl"
+AUTOANSWER_MODES = ("off", "dry-run", "auto")
+AUTOANSWER_DEFAULTS = {
+    "_help": 'Auto-answer settings. See the README, section "Auto-answer (dry-run first)". "mode" is "off", "dry-run" or "auto". '
+    'Only the rules in "rules" are active. The plugin never uses "examples": copy an example to "rules" to use it.',
+    "mode": "dry-run",
+    "rules": [],
+    "examples": [
+        {
+            "id": "docs-stale-lines",
+            "when": "The orchestrator asks whether to also update stale lines in docs that it already changed in this task.",
+            "answer": "Yes, fix them in the same change.",
+            "note": "Example only.",
+        },
+        {
+            "id": "follow-code-style",
+            "when": "The orchestrator asks whether to follow the existing code style of the repo in the files that it edits.",
+            "answer": "Yes, follow the existing style.",
+            "note": "Example only.",
+        },
+    ],
+}
+# Hard-stop categories: the plugin never auto-answers these, and it ignores a rule that matches one.
+# Keep this list equal to HARD_STOP in plugins/autoanswer.ts (a unit test compares them).
+HARD_STOP = [
+    ["production or deploys", r"\b(prod|production|deploy\w*|release\w*|rollout|roll out|go live|publish\w*)\b"],
+    [
+        "deleting or overwriting data",
+        r"\b(delet\w*|remov\w*|drop|dropp\w*|wipe\w*|purg\w*|truncat\w*|overwrit\w*|destroy\w*|eras\w*|rm -r\w*|reset --hard|force[- ]push\w*)\b",
+    ],
+    ["merges or pushes to main", r"\b(merg\w*|push\w*)\b.{0,40}\b(main|master|trunk|default branch)\b|\bmerg\w* (the |this |a )?(pr|pull request)\b"],
+    ["spending money", r"\b(pay|paid|payment\w*|purchas\w*|buy\w*|spend\w*|invoic\w*|billing|charg\w*|subscri\w*|refund\w*|credit card)\b|[$\u20ac\u00a3]\s?\d"],
+    ["sending email or messages", r"\b(e-?mail\w*|send\w*|slack|sms|tweet\w*|notify\w*|notification\w*|newsletter\w*|post\w* (to|on|in))\b"],
+    [
+        "credentials, keys or secrets",
+        r"\b(credential\w*|password\w*|passphrase\w*|secret\w*|token\w*|api[ _-]?keys?|access[ _-]?keys?|ssh[ _-]?keys?|private[ _-]?keys?|certificate\w*|2fa|otp)\b",
+    ],
+    ["permission grants", r"\b(permission\w*|grant\w*|sudo|chmod|chown|invit\w*|collaborator\w*|admin\w*|roles?|access (to|for|rights|level))\b"],
+    ["anything irreversible", r"\b(irreversib\w*|permanent\w*|unrecoverabl\w*|forever)\b|can ?no?t be undone|can't be undone|no undo"],
+    [
+        "anything about a person outside the team",
+        r"\b(customer\w*|clients?|vendor\w*|supplier\w*|partner\w*|investor\w*|candidate\w*|recruit\w*|journalist\w*|external|third[- ]party|outside the team)\b",
+    ],
+]
 PLACEHOLDER_PROVIDERS = {"provider-a", "provider-b"}  # the providers in config/models.example.json
 BACKUP_PREFIX = "opencode.json.bak-swarm-delegation-"
 SUMMARY = {"changed": 0}
@@ -498,6 +548,60 @@ def load_overlay(cfg_dir):
     return out
 
 
+def hard_stop(text):
+    """The first hard-stop category that `text` matches, or None."""
+    for name, pattern in HARD_STOP:
+        if re.search(pattern, text, re.I):
+            return name
+    return None
+
+
+def load_autoanswer(cfg_dir):
+    """Check <cfg>/swarm-delegation/autoanswer.json. Returns None when the file is missing, else
+    (mode, number of active rules). Refuses a file that the plugin would read as "off" by mistake:
+    invalid JSON, a top level that is not an object, an unknown mode, or "rules" that is not a list.
+    A single bad rule only gives a warning: the plugin ignores that rule."""
+    path = os.path.join(cfg_dir, MANIFEST_DIR, AUTOANSWER_FILE)
+    if not os.path.lexists(path):
+        return None
+    try:
+        raw = json.loads(read_text(path))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise Refuse(f"{path} is not valid JSON ({exc}). Correct the file or remove it, then run again.")
+    shape = 'Use this shape: {"mode": "dry-run", "rules": [{"id": "...", "when": "...", "answer": "..."}]}.'
+    if not isinstance(raw, dict):
+        raise Refuse(f"{path}: the top level must be an object. {shape}")
+    mode = raw.get("mode", "off")
+    if mode not in AUTOANSWER_MODES:
+        raise Refuse(f'{path}: "mode" must be "off", "dry-run" or "auto". {shape}')
+    rules = raw.get("rules", [])
+    if not isinstance(rules, list):
+        raise Refuse(f'{path}: "rules" must be a list. {shape}')
+    active, ids = 0, set()
+    for i, rule in enumerate(rules, 1):
+        if isinstance(rule, dict) and rule.get("example") is True:
+            continue
+        label = f"{path}: rule {i}" + (f' "{rule["id"]}"' if isinstance(rule, dict) and isinstance(rule.get("id"), str) else "")
+        ok = (
+            isinstance(rule, dict)
+            and isinstance(rule.get("id"), str)
+            and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", rule["id"])
+            and all(isinstance(rule.get(k), str) and rule[k].strip() and len(rule[k]) <= 500 for k in ("when", "answer"))
+            and isinstance(rule.get("note", ""), str)
+            and rule["id"] not in ids
+        )
+        if not ok:
+            warn(f"{label} is not complete or not correct. The plugin ignores it.")
+            continue
+        stop = hard_stop(rule["when"] + "\n" + rule["answer"])
+        if stop:
+            warn(f'{label} is about "{stop}", a hard-stop category. The plugin never auto-answers it, and ignores the rule.')
+            continue
+        ids.add(rule["id"])
+        active += 1
+    return mode, active
+
+
 def apply_overlay(system, text):
     """`system` with the overlay text at the end, under OVERLAY_HEADING."""
     return system.rstrip("\n") + f"\n\n{OVERLAY_HEADING}\n\n{text}\n"
@@ -722,6 +826,7 @@ def cmd_install(args):
 
     check_model_refs(doc, main_model, orch_model, explicit, args.models_list, args.force)
     overlay = load_overlay(cfg)
+    autoanswer = load_autoanswer(cfg)
     rendered = render_agents(fragment, doc, main_model, orch_model, overlay)
 
     # ---- plan the config merge
@@ -799,8 +904,15 @@ def cmd_install(args):
     watchdog_path = os.path.join(cfg, MANIFEST_DIR, "watchdog.json")
     file_ops.append((watchdog_path, (json.dumps(WATCHDOG_DEFAULTS, indent=2) + "\n").encode(), "watchdog"))
 
+    autoanswer_path = os.path.join(cfg, MANIFEST_DIR, AUTOANSWER_FILE)
+    file_ops.append((autoanswer_path, (json.dumps(AUTOANSWER_DEFAULTS, indent=2, ensure_ascii=False) + "\n").encode(), "autoanswer"))
+
     plan_files = []
     for dest, content, kind in file_ops:
+        if kind == "autoanswer":
+            # The user's file: create it when it is missing, else never touch it (also not with --force).
+            plan_files.append((dest, content, "keep" if os.path.lexists(dest) else "create"))
+            continue
         rel = os.path.relpath(dest, cfg)
         if not os.path.exists(dest):
             plan_files.append((dest, content, "create"))
@@ -827,6 +939,10 @@ def cmd_install(args):
     say(f"Config file: {cfg_path}" + ("" if cfg_text is not None else " (will be created)"))
     if overlay:
         say(f"Local overlay: {os.path.join(cfg, MANIFEST_DIR, OVERLAY_FILE)} (adds \"{OVERLAY_HEADING}\" to: {', '.join(overlay)})")
+    if autoanswer is None:
+        say(f"Auto-answer: {autoanswer_path} (will be created: mode dry-run, active rules: 0)")
+    else:
+        say(f"Auto-answer: {autoanswer_path} (mode {autoanswer[0]}, active rules: {autoanswer[1]})")
     if config_changed or conflicts:
         if args.no_default_agent:
             say("\nNote: This sets experimental.subagent_depth to 2 for all projects. The installer does not change default_agent.")
@@ -903,6 +1019,9 @@ def cmd_install(args):
         for dest, content, action in plan_files:
             rel = os.path.relpath(dest, cfg)
             if action == "keep":
+                continue
+            if dest == autoanswer_path:
+                txn.write(dest, content, 0o600)  # not in the manifest: uninstall keeps it
                 continue
             if action == "same":
                 if os.path.exists(dest) and rel in prev_files:
@@ -1045,6 +1164,10 @@ def cmd_uninstall(args):
     overlay_path = os.path.join(cfg, MANIFEST_DIR, OVERLAY_FILE)
     if os.path.lexists(overlay_path):
         say(f"  kept: {MANIFEST_DIR}/{OVERLAY_FILE} is your local overlay. The installer does not remove it.")
+    if os.path.lexists(os.path.join(cfg, MANIFEST_DIR, AUTOANSWER_FILE)):
+        say(f"  kept: {MANIFEST_DIR}/{AUTOANSWER_FILE} holds your auto-answer settings. The installer does not remove it.")
+    if os.path.lexists(os.path.join(cfg, MANIFEST_DIR, AUTOANSWER_LOG)):
+        say(f"  kept: {MANIFEST_DIR}/{AUTOANSWER_LOG} is the auto-answer log. The installer does not remove it.")
 
     if cfg_text is not None and not remove_cfg_file and new != data:
         check_writable(cfg_path, args)
