@@ -1,11 +1,25 @@
 // Minimal fakes for the plugin context. Not the real OpenCode API: only what the plugins call.
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+const made: string[] = []
+
+/** Makes a temp dir under os.tmpdir(). Remove it with cleanupTmp, in afterAll or afterEach. */
+export const makeTmp = (prefix: string): string => {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  made.push(dir)
+  return dir
+}
+
+/** Removes every dir that makeTmp made since the last call. */
+export const cleanupTmp = (): void => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+}
+
 /** Writes a models.json in a fresh temp dir and returns the file path. */
 export const writeModels = (content: unknown): string => {
-  const dir = mkdtempSync(join(tmpdir(), "oct-models-"))
+  const dir = makeTmp("oct-models-")
   mkdirSync(join(dir, "swarm-delegation"))
   const path = join(dir, "swarm-delegation", "models.json")
   writeFileSync(path, typeof content === "string" ? content : JSON.stringify(content))

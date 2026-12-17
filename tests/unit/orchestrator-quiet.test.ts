@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, test } from "bun:test"
-import { fakeQuietCtx, writeModels } from "./helpers"
+import { afterAll, beforeEach, describe, expect, test } from "bun:test"
+import { cleanupTmp, fakeQuietCtx, writeModels } from "./helpers"
+
+afterAll(cleanupTmp)
 
 const STATE = Symbol.for("opencode.plugin.orchestrator-quiet.state")
 const wipeState = () => delete (globalThis as any)[STATE] // simulates a server restart

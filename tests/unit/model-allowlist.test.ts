@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { afterAll, describe, expect, test } from "bun:test"
 import ModelAllowlistPlugin, {
   type OrchestratorLock,
   check,
@@ -8,7 +8,9 @@ import ModelAllowlistPlugin, {
   modelsPath,
   parseModels,
 } from "../../plugins/model-allowlist"
-import { writeModels } from "./helpers"
+import { cleanupTmp, writeModels } from "./helpers"
+
+afterAll(cleanupTmp)
 
 const list = parseModels(
   JSON.stringify({

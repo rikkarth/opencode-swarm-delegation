@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { afterAll, afterEach, describe, expect, spyOn, test } from "bun:test"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { cleanupTmp, makeTmp } from "./helpers"
 import AutoAnswer, { BACKOFF, subscribeLoop } from "../../plugins/autoanswer"
 
 // A stream that the test feeds. end() and fail() finish it. `returned` is true after the reader closed it.
@@ -179,6 +179,8 @@ describe("event loop: subscribe again when the stream ends", () => {
   })
 })
 
+afterAll(cleanupTmp)
+
 describe("plugin setup and the event loop", () => {
   const env = process.env.OPENCODE_CONFIG_DIR
   const min = BACKOFF.minMs
@@ -235,7 +237,7 @@ describe("plugin setup and the event loop", () => {
 
   test("a dry-run log record is still written after a new subscription", async () => {
     const warn = quietWarn()
-    const dir = mkdtempSync(join(tmpdir(), "oct-aa-ev-"))
+    const dir = makeTmp("oct-aa-ev-")
     mkdirSync(join(dir, "swarm-delegation"))
     writeFileSync(
       join(dir, "swarm-delegation", "autoanswer.json"),

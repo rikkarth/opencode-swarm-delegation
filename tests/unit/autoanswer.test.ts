@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, spyOn, test } from "bun:test"
+import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { cleanupTmp, makeTmp } from "./helpers"
 import AutoAnswer, {
   HARD_STOP,
   MAX_LOG_TEXT,
@@ -27,7 +27,8 @@ const STATE = Symbol.for("opencode.plugin.autoanswer.state")
 beforeEach(() => delete (globalThis as any)[STATE])
 
 const RULE = { id: "format-b", when: "The orchestrator asks which format to use, A or B.", answer: "Use format B." }
-const tmp = () => mkdtempSync(join(tmpdir(), "oct-aa-"))
+const tmp = () => makeTmp("oct-aa-")
+afterAll(cleanupTmp)
 const files = (cfg?: unknown) => {
   const dir = tmp()
   const paths = { cfg: join(dir, "autoanswer.json"), log: join(dir, "autoanswer.log.jsonl") }

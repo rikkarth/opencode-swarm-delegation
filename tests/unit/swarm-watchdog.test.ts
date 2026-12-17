@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { afterAll, describe, expect, test } from "bun:test"
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { join } from "node:path"
+import { cleanupTmp, makeTmp } from "./helpers"
 import SwarmWatchdog, {
   DEFAULTS,
   applyEvent,
@@ -24,7 +25,8 @@ import SwarmWatchdog, {
 
 const MIN = 60_000
 const T0 = 1_800_000_000_000
-const tmp = () => mkdtempSync(join(tmpdir(), "oct-wd-"))
+const tmp = () => makeTmp("oct-wd-")
+afterAll(cleanupTmp)
 const cfg = { enabled: true, stall_min: 30, tick_s: 60, include_snippets: true }
 
 // Event builders with the payload shapes of v2.4.5 (see the comment at the top of the plugin).
