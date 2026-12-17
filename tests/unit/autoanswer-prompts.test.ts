@@ -36,6 +36,12 @@ describe("AUTO-ANSWER rules in the prompts", () => {
     expect(autoMarker(`${AUTO_PREFIX} rule format-b: Use format B.`)).toEqual({ rule: "format-b", answer: "Use format B." })
   })
 
+  test("a follow-up that needs a write goes to a worker that can write", () => {
+    expect(agents.orchestrator.system).toContain(
+      'A follow-up that needs a write goes to a worker that can write. If the worker of the unit is read-only ("explore"), dispatch a new "general" worker with the full brief and the answer.',
+    )
+  })
+
   test("the orchestrator treats an AUTO-ANSWER as an answer from the user", () => {
     expect(agents.orchestrator.system).toContain('An answer that starts with "AUTO-ANSWER" comes from a rule that the user wrote.')
   })
