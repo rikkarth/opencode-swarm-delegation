@@ -1,6 +1,7 @@
-// Rule limits of the auto-answer plugin: must_match, max_per_session, max_uses, expires and scope.
+// Rule limits of the auto-answer plugin: must_match, max_per_session, max_uses, expires and scope. The rule lint.
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { cleanupTmp, makeTmp } from "./helpers"
 import {
@@ -8,6 +9,8 @@ import {
   MAX_MUST_MATCH,
   expiryTime,
   inScope,
+  lintConfig,
+  loadConfig,
   mustMatch,
   onSubagentCall,
   onText,
@@ -289,5 +292,84 @@ describe("scope", () => {
   test("a rule without scope does not need the directory", async () => {
     const p = files({ mode: "auto", rules: [RULE] })
     expect(await sendMany(p, 1, "orch", { main: { agent: "main" } })).toEqual([true])
+  })
+})
+
+describe("rule lint", () => {
+  const lint = (rules: any[]) => lintConfig(parseConfig(JSON.stringify({ mode: "dry-run", rules })))
+
+  test("a good rule has no warning", () => {
+    expect(lint([RULE])).toEqual([])
+  })
+
+  test("a when text with fewer than 8 words", () => {
+    expect(lint([{ ...RULE, when: "asks which format to use now" }])).toEqual([{ rule: "format-b", reason: expect.stringContaining("has 6 words") }])
+    expect(lint([{ ...RULE, when: "one two three four five six seven eight" }])).toEqual([])
+  })
+
+  test.each(["anything", "any question", "everything", "whatever", "Anything"])("a when text with the generic word %p", (word) => {
+    const ws = lint([{ ...RULE, when: `The orchestrator asks ${word} about the format of the report.` }])
+    expect(ws).toHaveLength(1)
+    expect(ws[0]).toMatchObject({ rule: "format-b", reason: expect.stringContaining(`generic word "${word.toLowerCase()}"`) })
+  })
+
+  test.each(["yes", "Yes.", "  OK ", "ok.", "go ahead", "Go ahead."])("an answer that is only %p", (answer) => {
+    const ws = lint([{ ...RULE, answer }])
+    expect(ws).toEqual([{ rule: "format-b", reason: expect.stringContaining('the "answer" is only') }])
+  })
+
+  test("longer answers are not bare", () => {
+    expect(lint([{ ...RULE, answer: "Yes, use format B." }, { ...RULE, id: "b", answer: "okay" }])).toEqual([])
+  })
+
+  test("a rule with a warning stays active, and the warnings are one per reason", () => {
+    const cfg = parseConfig(JSON.stringify({ mode: "dry-run", rules: [{ id: "vague", when: "anything", answer: "yes" }] }))
+    expect(cfg.rules).toHaveLength(1)
+    expect(lintConfig(cfg).map((w) => w.reason.split(" ").slice(0, 3).join(" "))).toEqual(['the "when" text', 'the "when" text', 'the "answer" is'])
+  })
+
+  test("loadConfig warns one time for each file version", () => {
+    const warn = quietWarn()
+    const p = files({ mode: "dry-run", rules: [{ id: "vague", when: "anything goes", answer: "ok" }] })
+    for (let i = 0; i < 3; i++) loadConfig(p.cfg)
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("warning:"))).toHaveLength(3)
+    writeFileSync(p.cfg, JSON.stringify({ mode: "dry-run", rules: [{ id: "vague", when: "anything goes", answer: "ok." }] }))
+    loadConfig(p.cfg)
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes("warning:"))).toHaveLength(6)
+    warn.mockRestore()
+  })
+})
+
+describe("bin/autoanswer-lint", () => {
+  const BIN = join(import.meta.dir, "..", "..", "bin", "autoanswer-lint")
+  const run = (args: string[], env: Record<string, string> = {}) =>
+    spawnSync(process.execPath, [BIN, ...args], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: makeTmp("oct-aah-"), ...env } })
+
+  test("a clean file: exit 0", () => {
+    const p = files({ mode: "dry-run", rules: [RULE] })
+    const out = run([p.cfg])
+    expect(out.status).toBe(0)
+    expect(out.stdout).toContain("No problem and no warning.")
+  })
+
+  test("ignored rules and warnings are printed with the rule id and the reason: exit 1", () => {
+    const p = files({ mode: "dry-run", rules: [RULE, { ...RULE, id: "bad-re", must_match: "(" }, { ...RULE, id: "bare", answer: "yes" }] })
+    const out = run([p.cfg])
+    expect(out.status).toBe(1)
+    expect(out.stdout).toContain('rule 2 "bad-re": "must_match" is not a correct regular expression')
+    expect(out.stdout).toContain('rule "bare": the "answer" is only "yes"')
+  })
+
+  test("the default path is $OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.json", () => {
+    const dir = makeTmp("oct-aad-")
+    mkdirSync(join(dir, "swarm-delegation"))
+    writeFileSync(join(dir, "swarm-delegation", "autoanswer.json"), JSON.stringify({ mode: "dry-run", rules: [{ ...RULE, answer: "ok" }] }))
+    const out = run([], { OPENCODE_CONFIG_DIR: dir })
+    expect(out.status).toBe(1)
+    expect(out.stdout).toContain(join(dir, "swarm-delegation", "autoanswer.json"))
+  })
+
+  test("a file that cannot be read: exit 1", () => {
+    expect(run([join(makeTmp("oct-aam-"), "missing.json")]).status).toBe(1)
   })
 })

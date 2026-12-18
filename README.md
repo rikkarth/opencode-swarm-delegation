@@ -139,7 +139,7 @@ Safety:
 
 ### Helper commands
 
-The `bin/` dir has four commands: `swarm-status`, `swarm-abort`, `pr-board` and `swarm-reap`. The prompts of `main` and the orchestrator use them to check on long-running work. The installer copies them to the bin dir (`--bin-dir`, `$SWARM_BIN_DIR`, else `~/.local/bin`, only with the default config dir) with mode 0755, and an update of the repo followed by `./install.sh` keeps them current.
+The `bin/` dir has five commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap` and `autoanswer-lint`. The prompts of `main` and the orchestrator use the first four to check on long-running work. `autoanswer-lint` (needs `bun`) checks your auto-answer settings. The installer copies them to the bin dir (`--bin-dir`, `$SWARM_BIN_DIR`, else `~/.local/bin`, only with the default config dir) with mode 0755, and an update of the repo followed by `./install.sh` keeps them current.
 
 How the installer treats a file that is already in the bin dir:
 
@@ -379,7 +379,7 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
 | `plugins/swarm-watchdog.ts` | Writes a board of the running sessions. Warns `main` and the parent when a subagent runs for a long time with no sign of progress. It never stops a session |
-| `bin/` | Helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`. The installer copies them (see [Helper commands](#helper-commands)) |
+| `bin/` | Helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`, `autoanswer-lint`. The installer copies them (see [Helper commands](#helper-commands)) |
 | `install.sh`, `lib/install.py` | The installer |
 | `lib/bin-known-hashes.json`, `lib/bin-hashes.sh` | The SHA-256 of every older version of the `bin/` commands, and the script that makes the list. The installer uses it to recognise a stale copy |
 | `tests/unit/` | The `bun test` tests for the plugins |

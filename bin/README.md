@@ -9,13 +9,14 @@ Optional helper commands for long-running work. Most of them only read. `swarm-a
 To install them by hand:
 
 ```sh
-install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap ~/.local/bin/
+install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap bin/autoanswer-lint ~/.local/bin/
 ```
 
 ## Requirements
 
 - `opencode`, with its background server running. The commands talk to the server through `opencode api`. That command holds the credentials, so the commands never see a password.
 - `python3` for `swarm-status`.
+- `bun` for `autoanswer-lint`. It also needs the plugin code: the repo copy, or the installed `plugins/autoanswer.ts`.
 - `jq` for `swarm-abort` and `pr-board`.
 - `gh`, logged in, for `pr-board`.
 - Linux for `swarm-reap`. It needs the GNU/procps `ps` (the `etimes` field).
@@ -29,6 +30,7 @@ install -m 0755 bin/swarm-status bin/swarm-abort bin/pr-board bin/swarm-reap ~/.
 | `swarm-abort [--dry-run] --job <jobID>` | Sends `POST /api/experimental/job/{id}/cancel`. |
 | `pr-board [owner/repo]` | Shows the open PRs (mergeable, CI pass/fail/wait, review, age) and the workflow runs in progress. Without an argument, it uses the GitHub repo of the current directory (`gh repo view`). |
 | `swarm-reap [--kill --yes] [--min N]` | Lists your waiter processes that are older than N minutes (default 30): `gh pr checks --watch`, `gh run watch`, `sleep N` and `until` loops. `--kill` alone prints the PIDs and stops nothing. `--kill --yes` stops them. |
+| `autoanswer-lint [path/to/autoanswer.json]` | Checks the auto-answer settings with the parser and the lint of the plugin. It shows each rule that the plugin ignores and each lint warning (a vague `when` text, or an answer that is only "yes", "ok" or "go ahead"), with the rule id and the reason. Default file: `$OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.json`, else `${XDG_CONFIG_HOME:-~/.config}/opencode/swarm-delegation/autoanswer.json`. Exit status 0 when there is no problem and no warning, else 1. It only reads. |
 
 ## Notes
 

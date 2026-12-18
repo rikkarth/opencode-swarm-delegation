@@ -31,7 +31,7 @@ PLUGINS = ["autoanswer.ts", "model-allowlist.ts", "orchestrator-quiet.ts", "suba
 OWNED_AGENTS = ["main", "orchestrator"]
 # The helper commands in bin/. They go to a bin dir (default ~/.local/bin), not into the config dir,
 # so the manifest lists them in its own "bin" section: {"dir": ABSOLUTE_DIR, "files": {name: sha}}.
-BINS = ["autoanswer-digest", "pr-board", "swarm-abort", "swarm-reap", "swarm-status"]
+BINS = ["autoanswer-digest", "autoanswer-lint", "pr-board", "swarm-abort", "swarm-reap", "swarm-status"]
 BIN_MODE = 0o755
 # SHA-256 of every earlier committed version of each bin command (made by lib/bin-hashes.sh). A pre-existing
 # file that is not in the manifest but equals one of these is a stale copy that we may replace.

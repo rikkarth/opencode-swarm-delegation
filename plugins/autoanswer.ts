@@ -20,7 +20,9 @@
  * A missing file, invalid JSON, a wrong top-level type or an unknown mode all mean "off". A rule with
  * `"example": true`, and everything under "examples", is ignored. A rule that is not complete is ignored.
  * A rule whose `when` or `answer` text matches a hard-stop category (HARD_STOP) is ignored. The plugin
- * writes one warning for each problem, one time for each version of the file.
+ * writes one warning for each problem, one time for each version of the file. It also writes the warnings
+ * of the rule lint (lintConfig: a vague `when` text or a bare "yes" answer) one time for each version; a
+ * rule with a lint warning stays active. bin/autoanswer-lint shows the same problems and warnings.
  *
  * The plugin does no semantic match. The model of `main` decides if a rule matches an ACTION. The
  * plugin gives the model the rules, and it enforces in code what code can check.
@@ -387,6 +389,31 @@ export function parseConfig(text: string | undefined, source = "autoanswer.json"
   return { mode, rules, problems, ...(typeof cap === "number" ? { max_per_session: cap } : {}) }
 }
 
+// ---- rule lint ------------------------------------------------------------------------------
+
+export const LINT_MIN_WORDS = 8
+const LINT_GENERIC = /\b(?:anything|any question|everything|whatever)\b/i
+const LINT_BARE_ANSWER = /^(?:yes|ok|go ahead)\.?$/i
+export type LintWarning = { rule: string; reason: string }
+
+/**
+ * Warnings about the active rules of a parsed config. Pure: no file, no log. A rule with a warning stays
+ * active. The checks: a `when` text with fewer than 8 words, a `when` text with a generic word
+ * ("anything", "any question", "everything", "whatever"), and an `answer` that is only "yes", "ok" or
+ * "go ahead".
+ */
+export function lintConfig(cfg: Config): LintWarning[] {
+  const out: LintWarning[] = []
+  for (const r of cfg.rules) {
+    const words = r.when.split(/\s+/).filter(Boolean).length
+    if (words < LINT_MIN_WORDS) out.push({ rule: r.id, reason: `the "when" text has ${words} words. Use ${LINT_MIN_WORDS} words or more, so that the rule matches only the routine question.` })
+    const generic = LINT_GENERIC.exec(r.when)
+    if (generic) out.push({ rule: r.id, reason: `the "when" text has the generic word "${generic[0].toLowerCase()}". Tell which question the rule is for.` })
+    if (LINT_BARE_ANSWER.test(r.answer.trim())) out.push({ rule: r.id, reason: `the "answer" is only "${r.answer.trim()}". Tell what the orchestrator must do.` })
+  }
+  return out
+}
+
 // One warning per problem for each version of the file. On globalThis, so a reload does not warn again.
 const KEY = Symbol.for("opencode.plugin.autoanswer.state")
 // `enforced`: the host gave the tool hook, so the plugin can check each auto-answer call.
@@ -413,6 +440,12 @@ export function loadConfig(path = configPath()): Config {
     if (state.warned.has(version + p)) continue
     remember(state.warned, version + p)
     console.warn(`[${SOURCE}] ${p}`)
+  }
+  for (const w of lintConfig(cfg)) {
+    const line = `${path}: rule "${w.rule}": warning: ${w.reason} The rule stays active.`
+    if (state.warned.has(version + line)) continue
+    remember(state.warned, version + line)
+    console.warn(`[${SOURCE}] ${line}`)
   }
   return cfg
 }

@@ -12,7 +12,7 @@ mkdir -p -- "$HOME"
 unset OPENCODE_CONFIG_DIR SWARM_BIN_DIR XDG_CONFIG_HOME XDG_BIN_HOME
 models='p/cheap#low,high=simple;p/strong#medium,high=hard'
 inst="$ROOT/install.sh"
-cmds=(autoanswer-digest pr-board swarm-abort swarm-reap swarm-status)
+cmds=(autoanswer-digest autoanswer-lint pr-board swarm-abort swarm-reap swarm-status)
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 fresh() { rm -rf -- "${work:?}/$1"; mkdir -p -- "$work/$1"; printf '%s' "$work/$1"; }

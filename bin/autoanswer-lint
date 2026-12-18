@@ -1,0 +1,60 @@
+#!/usr/bin/env bun
+// autoanswer-lint: check the auto-answer settings file (read-only).
+//   autoanswer-lint [path/to/autoanswer.json]
+//   default: $OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.json, else ${XDG_CONFIG_HOME:-~/.config}/opencode/...
+//
+// It uses the parser and the lint of the auto-answer plugin, so it shows what the plugin does with the file:
+// each rule that the plugin ignores (with the reason) and each lint warning (a rule with a warning stays
+// active). The plugin code: plugins/autoanswer.ts of the repo that holds this script, else the installed
+// copy in <config dir>/plugins/autoanswer.ts.
+// Exit status: 0 when there is no problem and no warning, else 1.
+import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { homedir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+
+const NAME = "autoanswer-lint"
+const fail = (msg: string): never => {
+  console.error(`${NAME}: ${msg}`)
+  process.exit(1)
+}
+
+const args = process.argv.slice(2)
+if (args[0] === "-h" || args[0] === "--help") {
+  console.log("Usage: autoanswer-lint [path/to/autoanswer.json]\nExit status: 0 when there is no problem and no warning, else 1.")
+  process.exit(0)
+}
+if (args.length > 1 || args[0]?.startsWith("-")) fail("use: autoanswer-lint [path/to/autoanswer.json]")
+
+const env = process.env
+// The same config dir as install.sh and the plugin.
+const cfgDir = env.OPENCODE_CONFIG_DIR || join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "opencode")
+
+// The plugin code: in the repo next to this script (bin/../plugins, with install.sh in the repo root), else
+// the installed copy in the config dir. Never a copy of the parser.
+const here = dirname(realpathSync(import.meta.path))
+const repoRoot = resolve(here, "..")
+const candidates = [
+  ...(existsSync(join(repoRoot, "install.sh")) ? [join(repoRoot, "plugins", "autoanswer.ts")] : []),
+  join(cfgDir, "plugins", "autoanswer.ts"),
+]
+const plugin = candidates.find((p) => existsSync(p)) ?? fail(`cannot find the plugin code. Looked in: ${candidates.join(", ")}`)
+const mod = await import(plugin)
+if (typeof mod.parseConfig !== "function" || typeof mod.lintConfig !== "function") {
+  fail(`${plugin} has no parseConfig or no lintConfig. Update the plugin: run install.sh.`)
+}
+
+const path = args[0] ? resolve(args[0]) : mod.configPath(env)
+let text: string
+try {
+  text = readFileSync(path, "utf8")
+} catch (e) {
+  fail(`cannot read ${path}: ${(e as Error).message}`)
+}
+const cfg = mod.parseConfig(text!, path)
+const warnings: { rule: string; reason: string }[] = mod.lintConfig(cfg)
+for (const p of cfg.problems) console.log(`problem: ${p}`)
+for (const w of warnings) console.log(`warning: ${path}: rule "${w.rule}": ${w.reason} The rule stays active.`)
+const total = cfg.problems.length + warnings.length
+if (total === 0) console.log(`${path}: mode ${cfg.mode}, ${cfg.rules.length} active rule(s). No problem and no warning.`)
+else console.log(`${path}: mode ${cfg.mode}, ${cfg.rules.length} active rule(s), ${cfg.problems.length} problem(s), ${warnings.length} warning(s).`)
+process.exit(total === 0 ? 0 : 1)
