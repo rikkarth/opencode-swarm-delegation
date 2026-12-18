@@ -8,8 +8,6 @@ Terms: a request is what you ask in one message. A task is one goal. A unit is o
 
 We tested it on OpenCode v2.4.5 (the V2 config format: top-level `agents`, `permissions` arrays). This project is not related to the OpenCode team.
 
-The documentation follows the ASD-STE100 Simplified Technical English rules. It is not formally certified, and this is not an official ASD tool.
-
 ## Cost and risk
 
 Each task runs a minimum of three agents: main, the orchestrator, and one worker for each unit of work. A task can start many workers in parallel. Thus, the token use is several times the token use of a normal session. `main` and the orchestrator use your default model. To change this, set `--main-model` or `--orchestrator-model`. The live tests make real LLM calls with `--auto` (see [Tests](#tests)).
