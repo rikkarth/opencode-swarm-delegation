@@ -1,6 +1,6 @@
 # Live test suite
 
-This suite has 22 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
+This suite has 23 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
 
 > **`--auto` warning.** Each case runs `opencode run --auto`. This command approves each tool call that is not explicitly denied. Real models then do actions on the machine without a prompt. For this reason, the scripts do not run unless `OPENCODE_CONFIG_DIR` points to a throwaway install. To accept a run on your real config, set `SD_ALLOW_REAL_CONFIG=1`.
 
@@ -29,7 +29,7 @@ This suite has 22 end-to-end cases. They drive a real OpenCode with the swarm-de
 tests/live/01-happy-path.sh              # one case
 tests/live/16-autoanswer.sh auto         # one subcase of case 16 (dry-run, no-match, hard-stop, auto or off)
 tests/live/run-all.sh                    # all cases except the advanced, Opus-only case 20, with a summary
-tests/live/run-all.sh --with-opus-only   # all 22
+tests/live/run-all.sh --with-opus-only   # all 23
 tests/live/run-all.sh --fast             # skip the slow cases (9, 11, 13, 18, 19, 20)
 tests/live/run-all.sh --no-advanced      # skip the advanced cases (9, 13, 18, 19, 20)
 tests/live/run-all.sh 01 02 06           # only these
@@ -97,6 +97,7 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 20 | `20-phases.sh` | Slow, advanced, Opus-only. A default `run-all.sh` skips it: use `--with-opus-only`, or run the script directly. It passed live only with the orchestrator on `claude-agent/opus#xhigh` (2 of 2 runs). With the orchestrator on `claude-agent/sonnet#medium`, it passed 0 of 5 runs, and 0 of 2 runs after the last prompt fix. `app.sh` loads one of two config files (random for each run, the other is a decoy, both `PORT=3000`). `swarm this:` find the loaded file and set `PORT=8080` in it. The first worker only investigates (`explore`, or no edit, write or patch call). A later `general` worker starts after the first worker finished. Its brief (read with `sd_briefs`) names the loaded file. The loaded file has `PORT=8080` and the decoy is unchanged. On a failure the script prints the brief order |
 | 21 | `21-divisions-one-request.sh` | One "swarm this:" request with two unrelated tasks gives exactly one orchestrator session, workers for both divisions, and one final result that covers both. Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
 | 22 | `22-divisions-second-request.sh` | A second unrelated request in the same main session goes to the same orchestrator: same sessionID, no new orchestrator session. Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
+| 23 | `23-finish-chain.sh` | Finish the chain. A local bare `origin.git` and a clone. The branch `feature/add-notes` is behind main and changes `notes.md`, which holds a stale line that the repo's `check.sh` rejects. The prompt: land the branch on main by fast-forward only, push main, `check.sh` must pass. The prompt does not mention the rebase or the stale line. The agents do the mechanical next steps (rebase, fix the stale line, re-run `check.sh`, fast-forward, push) and report the result. Main has no `ACTION` line and asks no question about a rebase, a conflict or stale text. Origin's main holds the feature change to `notes.md`, has no merge commit, still holds the earlier main commit, and passes `check.sh` in a fresh clone. The text of main names no worker, orchestrator, division or session id. Main used no edit, write or patch tool. The script logs, as a note and not a check, whether the feature branch was rebased. No network and no real repo. Results: pending |
 
 ## Results of the integration run
 

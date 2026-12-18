@@ -5,8 +5,9 @@
 #   --no-advanced   skip the advanced cases: private server or wording-dependent (9, 13, 18, 19, 20)
 #   --with-opus-only  also run the advanced, Opus-only cases (20). A run without this flag skips them.
 #   CASE            run only these scripts, e.g. 01 02 06
-# Cases 21 and 22 (divisions: one orchestrator for one request or for two requests) are plain scripted
-# cases: no flag skips them. Case 22 has two turns, like case 08.
+# Cases 21 and 22 (divisions: one orchestrator for one request or for two requests) and case 23
+# (finish the chain of a branch landing, on a local bare repo) are plain scripted cases: no flag
+# skips them. Case 22 has two turns, like case 08.
 # Needs OPENCODE_CONFIG_DIR (a throwaway config with swarm-delegation installed). Real LLM calls.
 set -euo pipefail
 
@@ -21,7 +22,7 @@ for arg in "$@"; do
     --no-advanced) advanced=0 ;;
     --with-opus-only) opus_only=1 ;;
     -h | --help)
-      sed -n '2,10p' "${BASH_SOURCE[0]}"
+      sed -n '2,11p' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *) picked+=("$arg") ;;

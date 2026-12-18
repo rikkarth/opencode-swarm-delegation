@@ -422,7 +422,7 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 | `lib/bin-known-hashes.json`, `lib/bin-hashes.sh` | The SHA-256 of every older version of the `bin/` commands, and the script that makes the list. The installer uses it to recognise a stale copy |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh`, `bin.sh`, `autoanswer-digest.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit, then the `bin/` commands and `--check`, then `autoanswer-digest` |
-| `tests/live/` | The live suite: 22 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 23 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -558,7 +558,7 @@ The live suite is in [tests/live](tests/live/README.md). It has one script for e
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 22 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 22 cases are 13 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19, 20, 21 and 22) and 9 manual. Cases 21 and 22 are new. We ran each 3 times on OpenCode v2.6.1 with the orchestrator on `claude-agent/sonnet#medium`: 3 of 3 pass. Case 8 also passes 3 of 3 with the new rule. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
+The table lists the 23 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 23 cases are 14 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19, 20, 21, 22 and 23) and 9 manual. Cases 21 and 22 are new. We ran each 3 times on OpenCode v2.6.1 with the orchestrator on `claude-agent/sonnet#medium`: 3 of 3 pass. Case 8 also passes 3 of 3 with the new rule. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
 
 | # | Case | Notes |
 |---|---|---|
@@ -584,6 +584,7 @@ The table lists the 22 cases. If a case failed during development, the note tell
 | 20 | Phases | The first worker only investigates, a later `general` worker implements. Advanced, Opus-only: a default `run-all.sh` skips it. Scripted run: pass, 2 of 2 runs with the orchestrator on `claude-agent/opus#xhigh` (OpenCode 2.5.1). With the orchestrator on `claude-agent/sonnet#medium`: 0 of 5 runs, and 0 of 2 after the last prompt fix. The orchestrator put investigate and implement into one brief |
 | 21 | Two tasks, one orchestrator | One "swarm this:" request with two unrelated tasks gives exactly one orchestrator session, workers for both divisions, and one final result that covers both. Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
 | 22 | Second request, same orchestrator | A second unrelated request in the same main session goes to the same orchestrator (same sessionID, no new orchestrator session). Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
+| 23 | Finish the chain | A branch landing where the next steps are mechanical (rebase on the new main, fix stale text in a file the branch changes, re-run the check, fast-forward, push). The agents do them and report the result; main lists no `ACTION` for their own next steps and asks no question about them. Local bare repo, no network. Results: pending |
 
 ## Credits
 
