@@ -12,6 +12,7 @@ import AutoAnswer, {
   clean,
   configPath,
   hardStop,
+  isCompound,
   latestAction,
   logPath,
   logRecord,
@@ -269,6 +270,11 @@ describe("what main gets", () => {
     const text = settingsBlock({ mode: "auto", rules: [RULE], problems: [] })!
     expect(text).toContain("call the subagent tool with the sessionID of the orchestrator. The prompt")
     expect(text).not.toContain("that asked")
+  })
+
+  test("the part says to never match an ACTION that asks more than one thing", () => {
+    for (const mode of ["dry-run", "auto"] as const)
+      expect(settingsBlock({ mode, rules: [RULE], problems: [] })).toContain("\nNever match an ACTION that asks more than one thing.\n")
   })
 
   test("no rules: the part says so", () => {
@@ -533,6 +539,60 @@ describe("divisions: one orchestrator session, several ACTIONs", () => {
     const ev = { type: "session.text.ended", data: { sessionID: "main", assistantMessageID: "msg_3", ordinal: 0, text: "I would answer: Use format B. (rule format-b)" } }
     await onText(fakeCtx([report("orch", docs), typed("B please")]), ev, p)
     expect(logLines(p.log)[0]).toMatchObject({ action: null, sent: false, reason: "no open ACTION", open: 0 })
+  })
+})
+
+describe("compound ACTIONs (isCompound)", () => {
+  test.each([
+    ["two questions", "ACTION: Format A or B? And which file name?"],
+    ["two ACTION lines in one report", "ACTION: choose format A or B.\nACTION: choose the file name."],
+    ['"and also"', "ACTION: choose format A or B, and also the file name."],
+    ['"as well as"', "ACTION: choose format A or B as well as the file name."],
+    ['"and then"', "ACTION: choose format A or B, AND THEN the file name."],
+    // A "?" in a URL query string counts: the guard fails closed.
+    ["a URL with a query string and a question", "ACTION: use https://example.com/a?b=1 for the link?"],
+  ])("compound: %s", (_name, text) => {
+    expect(isCompound(text, text.split("\n"))).toBe(true)
+  })
+
+  test.each([
+    ["one question", "ACTION: Format A (a table) or format B (a bullet list)?"],
+    ['"and" alone', "ACTION: choose format A or B for alpha and beta."],
+    ['"then" alone', "ACTION: choose format A or B, then I write counts.md."],
+    ['"as well" without "as"', "ACTION: choose format A or B for beta as well."],
+    ["words that only contain the phrases", "ACTION: choose the band then the brand: A or B."],
+  ])("not compound: %s", (_name, text) => {
+    expect(isCompound(text, text.split("\n"))).toBe(false)
+  })
+
+  test("the ACTION lines default to the ACTION lines in the text", () => {
+    expect(isCompound("ACTION: one.\nACTION: two.")).toBe(true)
+    expect(isCompound("ACTION: one.\nmore text")).toBe(false)
+  })
+
+  const p2 = "ACTION: choose format A or B? And the file name?"
+  const two = "ACTION: choose format A or B.\nACTION: choose the file name."
+  test.each([
+    ["two questions", p2],
+    ["two ACTION lines", two],
+    ['"and also"', "ACTION: choose format A or B, and also the file name."],
+  ])("an auto-answer call on a compound ACTION (%s) is refused with reason compound", async (_name, ask) => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    await expect(onSubagentCall(fakeCtx([report("orch", ask)]), call("AUTO-ANSWER rule format-b: Use format B."), p)).rejects.toThrow(
+      "The ACTION asks more than one thing. Do not answer for the user. Show the ACTION to the user as usual.",
+    )
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(1)
+    expect(recs[0]).toMatchObject({ sent: false, reason: "compound" })
+  })
+
+  test("a dry-run line on a compound ACTION is logged with sent false and reason compound", async () => {
+    const p = files({ mode: "dry-run", rules: [RULE] })
+    const ev = { type: "session.text.ended", data: { sessionID: "main", assistantMessageID: "msg_c", ordinal: 0, text: "I would answer: Use format B. (rule format-b)" } }
+    expect(await onText(fakeCtx([report("orch", two)]), ev, p)).toBe(1)
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(1)
+    expect(recs[0]).toMatchObject({ sent: false, reason: "compound", action: "ACTION: choose format A or B. ACTION: choose the file name." })
   })
 })
 

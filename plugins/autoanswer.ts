@@ -32,7 +32,8 @@
  *   "AUTO-ANSWER rule <id>: <answer>" is an auto-answer. The plugin lets it through only if ALL of these
  *   are true: the mode is "auto", the call has a sessionID, the rule is active, the answer is the answer
  *   text of the rule, an ACTION from that session is in the transcript of `main`, the ACTION and the
- *   answer match no hard-stop category, that ACTION has no auto-answer yet, and it is the only open
+ *   answer match no hard-stop category, the ACTION asks only one thing (isCompound; log reason
+ *   "compound"), that ACTION has no auto-answer yet, and it is the only open
  *   ACTION from that session. Else the plugin throws, and `main` shows the ACTION to the user. The plugin
  *   logs each auto-answer call (sent true or false).
  *   Open ACTION: a report (synthetic message) with ACTION lines that came after the last message that the
@@ -178,6 +179,18 @@ const HARD_STOP_RE: [string, RegExp][] = HARD_STOP.map(([name, src]) => [name, n
 /** The first hard-stop category that the text matches, or undefined. */
 export const hardStop = (text: string): string | undefined => HARD_STOP_RE.find(([, re]) => re.test(text))?.[0]
 
+const COMPOUND_RE = /\b(?:and\s+also|as\s+well\s+as|and\s+then)\b/i
+
+/**
+ * True when an ACTION asks more than one thing: 2 or more "?" in the ACTION text, more than one ACTION
+ * line in the report, or the words "and also", "as well as" or "and then". A rule answers one thing only.
+ * Each "?" counts, also a "?" in a URL query string: the guard fails closed. `lines` are the ACTION
+ * lines of the report (default: the ACTION lines in `text`).
+ */
+export function isCompound(text: string, lines: string[] = actionLines(text)): boolean {
+  return (text.match(/\?/g) ?? []).length >= 2 || lines.length > 1 || COMPOUND_RE.test(text)
+}
+
 // ---- paths and config ---------------------------------------------------------------------
 
 const baseDir = (env: NodeJS.ProcessEnv) =>
@@ -278,6 +291,7 @@ export function settingsBlock(cfg: Config): string | undefined {
   for (const r of cfg.rules) lines.push(`- rule ${r.id}: when ${JSON.stringify(r.when)}, the answer is ${JSON.stringify(r.answer)}`)
   lines.push("")
   lines.push("For each new ACTION, compare the ACTION with each rule. Check the HARD STOP list first.")
+  lines.push("Never match an ACTION that asks more than one thing.")
   if (cfg.mode === "dry-run") {
     lines.push(
       'If a rule matches: relay the ACTION as usual. Below its numbered item, write ONE line: "I would answer: <answer> (rule <id>)". Send nothing to the orchestrator.',
@@ -499,9 +513,10 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   const action = found?.action ?? ""
   const key = found ? actionKey(found.childID, found.action) : ""
   const base = { mode: cfg.mode, rule: marker.rule, action, answer: marker.answer, key }
-  const refuse = (reason: string): never => {
+  // `reason` goes to the log, `why` to the error message (default: the reason).
+  const refuse = (reason: string, why = reason): never => {
     appendLog(logRecord({ ...base, sent: false, reason }), paths.log)
-    throw new Error(`[${SOURCE}] ${reason} Do not answer for the user. Show the ACTION to the user as usual.`)
+    throw new Error(`[${SOURCE}] ${why} Do not answer for the user. Show the ACTION to the user as usual.`)
   }
   if (cfg.mode !== "auto") refuse(`Auto-answer is not on: the mode is "${cfg.mode}".`)
   if (typeof target !== "string" || !target) refuse("The call has no sessionID. An auto-answer goes to the session that asked.")
@@ -511,6 +526,7 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   if (!found) refuse("No ACTION from that session is in this conversation.")
   const stop = hardStop(action) ?? hardStop(marker.answer)
   if (stop) refuse(`The ACTION is about "${stop}", a hard-stop category.`)
+  if (isCompound(action, action.split("\n"))) refuse("compound", "The ACTION asks more than one thing.")
   if (alreadySent(key, paths.log)) refuse("This ACTION already has an auto-answer.")
   // Fail closed: the answer must be for the one open ACTION from that session, and that must be the newest one.
   const open = openActions(messages, target, paths.log)
@@ -552,7 +568,11 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
       continue
     }
     const stop = hardStop(found.action)
-    const reason = stop ? `The ACTION is about "${stop}", a hard-stop category.` : undefined
+    const reason = stop
+      ? `The ACTION is about "${stop}", a hard-stop category.`
+      : isCompound(found.action, found.action.split("\n"))
+        ? "compound"
+        : undefined
     appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: found.action, answer: l.answer, sent: false, key: found.key, reason }), paths.log)
   }
   return lines.length
