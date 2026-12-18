@@ -164,7 +164,7 @@ How the installer treats a file that is already in the bin dir:
 
 If the commands are not installed, the prompts skip these checks. `swarm-abort` is destructive: it stops a session and all of its subagents.
 
-The commands stay inside the session tree of the caller. When an agent runs `swarm-status`, it sees only its own main session, with the orchestrator and the workers. It does not see other sessions, and it gets no hint that they exist. `swarm-abort` refuses a session outside that tree (one error line, exit status 1, no override). The prompts tell the agents: never use `--all`, and never mention, act on or wait for a session outside the tree. From a plain terminal (no `$OPENCODE_SESSION_ID`), the commands see all sessions. `swarm-status --all` also shows all sessions to a person. See [bin/README.md](bin/README.md).
+The commands stay inside the session tree of the caller. When an agent runs `swarm-status`, it sees only its own main session, with the orchestrator and the workers. It does not see other sessions, and it gets no hint that they exist. `swarm-abort` refuses a session outside that tree (one error line, exit status 1, no override; `--force` does not help). The prompts tell the agents: never use `--all`, and never mention, act on or wait for a session outside the tree. If the commands cannot find the caller on the server, they refuse (exit status 1). From a plain terminal (no `$OPENCODE_SESSION_ID`, or an empty one), the commands have no scope. `swarm-status --all` shows every session to a person, also the recent top-level sessions that do not run. See [bin/README.md](bin/README.md).
 
 ### Drift check (`--check`)
 

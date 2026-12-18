@@ -104,7 +104,7 @@ The text after `WATCHDOG:` gives the agent name of the stuck session. One stuck 
 
 `swarm-status` and `swarm-abort` are optional commands in `bin/`. `install.sh` copies them to `~/.local/bin`. Without them, the prompts skip these checks.
 
-Both commands stay inside the session tree of the caller. `swarm-status` shows only the main session of the caller with its orchestrator and workers. `swarm-abort` refuses a session outside that tree. The prompts also say: never use `--all`, and never mention, act on or wait for a session outside the tree. A person at a plain terminal sees all sessions.
+Both commands stay inside the session tree of the caller. `swarm-status` shows only the main session of the caller with its orchestrator and workers. `swarm-abort` refuses a session outside that tree. The prompts also say: never use `--all`, and never mention, act on or wait for a session outside the tree. A person at a plain terminal (no `$OPENCODE_SESSION_ID`) has no scope. `swarm-status --all` shows a person every session, also outside the tree.
 
 ## What goes up
 
