@@ -293,7 +293,7 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
       "must_match": "stale lines",
       "max_uses": 20,
       "expires": "2027-06-30",
-      "scope": ["/home/me/repos/docs-site"]
+      "scope": ["/srv/repos/docs-site"]
     }
   ],
   "max_per_session": 5,
