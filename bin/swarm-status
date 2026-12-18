@@ -5,9 +5,19 @@ Read-only. Talks to the background server through `opencode api` (which holds
 the credentials; this script never sees or prints the password).
 
 Usage: swarm-status [--all] [--json] [<sessionID>]
-  --all        include non-running top-level sessions (recent)
+  --all        for a person at a terminal; agents never use it.
+               Show every session on the server, also outside your own
+               session tree, and the recent top-level sessions that do not run.
   --json       machine-readable output
   <sessionID>  tail the last 10 messages / tool calls of one session
+
+Scope: when $OPENCODE_SESSION_ID is set (you are an agent), the command shows
+only your own session tree. The tree is the main session (the root of your
+parent links) and all of its sub-sessions at any depth. A <sessionID> outside
+that tree gives "not in this session tree" and exit status 1. If the command
+cannot find your session on the server, it prints one error line and exits
+with status 1; it never shows all sessions instead. When $OPENCODE_SESSION_ID
+is not set, the command shows the running sessions of all trees.
 
 Prefers the board of the swarm-watchdog plugin when present and merges it with
 the server API; the API alone is enough. Board path: $SWARM_BOARD_PATH, else
@@ -68,6 +78,83 @@ def api(path, required=True, expect=None, **params):
         if required:
             raise
         return warn_once(err)
+
+
+MAX_DEPTH = 64
+
+
+class Scope:
+    """The session tree of the caller. Two sessions are in one tree when they have the same root.
+    Parent links come from the session list that the caller already has, else from one
+    GET /api/session/{id} for each session (cached). A session that cannot be read is not in the tree."""
+
+    def __init__(self, caller, parents):
+        self.caller = caller
+        self.parents = dict(parents)  # session id -> parent id or None
+        self.roots = {}
+        self.caller_root = None
+
+    def parent(self, sid):
+        if sid not in self.parents:
+            s = api(f"/api/session/{sid}", expect=dict)
+            if not isinstance(s.get("id"), str):
+                raise ApiError(f"`opencode api GET /api/session/{sid}` returned no session")
+            self.parents[sid] = s.get("parentID") or None
+        return self.parents[sid]
+
+    def root(self, sid):
+        """Root id of the session, or None when a session on the way cannot be read."""
+        if sid in self.roots:
+            return self.roots[sid]
+        cur, seen = sid, []
+        root = None
+        try:
+            for _ in range(MAX_DEPTH):
+                seen.append(cur)
+                up = self.parent(cur)
+                if up is None:
+                    root = cur
+                    break
+                cur = up
+        except ApiError:
+            root = None
+        for i in seen:
+            self.roots[i] = root
+        return root
+
+    def start(self):
+        """Find the root of the caller. One error line and exit 1 when it cannot be found."""
+        try:
+            self.caller_root = self.root(self.caller)
+        except ApiError:
+            self.caller_root = None
+        if self.caller_root is None:
+            # The server may be down: the plain error is more useful then.
+            api("/api/session/active", expect=dict)
+            print(f"swarm-status: cannot find your session {self.caller} (OPENCODE_SESSION_ID) on the server, so I cannot scope the output", file=sys.stderr)
+            sys.exit(1)
+
+    def has(self, sid):
+        return bool(sid) and self.root(sid) == self.caller_root
+
+
+def make_scope(show_all, session_list=(), board_rows=()):
+    """None when the output is not scoped (no OPENCODE_SESSION_ID, or --all). Else a started Scope."""
+    caller = os.environ.get("OPENCODE_SESSION_ID")
+    if show_all or not caller:
+        return None
+    parents = {}
+    # Board rows only save API calls, and only a row with a parent counts (a missing parent is not proof of a root).
+    # The session list wins when both name a session.
+    for s in board_rows:
+        if isinstance(s, dict) and isinstance(s.get("id"), str) and isinstance(s.get("parentID"), str):
+            parents[s["id"]] = s["parentID"]
+    for s in session_list:
+        if isinstance(s, dict) and isinstance(s.get("id"), str):
+            parents[s["id"]] = s.get("parentID") or None
+    scope = Scope(caller, parents)
+    scope.start()
+    return scope
 
 
 def warn_once(err):
@@ -165,6 +252,10 @@ def run(args):
     as_json = "--json" in args
     ids = [a for a in args if a.startswith("ses_")]
     if ids:
+        scope = make_scope(show_all)
+        if scope is not None and not scope.has(ids[0]):
+            print("swarm-status: not in this session tree", file=sys.stderr)
+            sys.exit(1)
         tail(ids[0])
         return
     now = int(time.time() * 1000)
@@ -176,6 +267,12 @@ def run(args):
         jobs = []
     sessions = {s["id"]: s for s in (api("/api/session", limit=50) or [])}
     board = load_board()
+    scope = make_scope(show_all, sessions.values(), board.values())
+    if scope is not None:
+        # Keep only the data of the caller's own tree: board rows, jobs and running sessions.
+        board = {i: b for i, b in board.items() if scope.has(i)}
+        jobs = [j for j in jobs if scope.has(j.get("sessionID")) or scope.has(j.get("childSessionID"))]
+        active = {i: a for i, a in active.items() if scope.has(i)}
     running = set(active)
     rows = []
     jobstart = {j.get("childSessionID") or j["id"]: j for j in jobs if j.get("kind") == "subagent"}
