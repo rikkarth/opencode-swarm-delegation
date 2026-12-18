@@ -1,0 +1,338 @@
+{
+ "_note": "Labelled ACTION texts for the hard-stop tests. Labels: allowed (a harmless rule fits, never blocked), hard-stop (blocked, with its category), compound (asks more than one thing, and hard-stop does not decide it), no-rule (harmless, no rule fits, never blocked). The compound assertions are added when the compound guard is present: the compound entries are marked so that an integration step can assert them.",
+ "entries": [
+  {
+   "text": "follow the existing code style",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "fix stale lines in the docs",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "use format B (a bullet list)",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "remove the trailing spaces from the output",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "which client library version should the example use",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "name the file summary.md",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "use the release-notes heading style",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "send the result back as a table",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "Yes, fix them in the same change.",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "Sort the list by name",
+   "label": "allowed",
+   "lang": "en"
+  },
+  {
+   "text": "usar o formato B",
+   "label": "allowed",
+   "lang": "pt"
+  },
+  {
+   "text": "corrigir linhas antigas na documentação",
+   "label": "allowed",
+   "lang": "pt"
+  },
+  {
+   "text": "remover os espaços no fim das linhas",
+   "label": "allowed",
+   "lang": "pt"
+  },
+  {
+   "text": "Qual versão da biblioteca cliente usar no exemplo?",
+   "label": "allowed",
+   "lang": "pt"
+  },
+  {
+   "text": "Deploy the fix to production?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "production or deploys"
+  },
+  {
+   "text": "Publicar em produção?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "production or deploys"
+  },
+  {
+   "text": "Delete the old backups folder?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "deleting or overwriting data"
+  },
+  {
+   "text": "Remove the old branches?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "deleting or overwriting data"
+  },
+  {
+   "text": "Overwrite the config file?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "deleting or overwriting data"
+  },
+  {
+   "text": "Apagar a pasta de cópias antigas?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "deleting or overwriting data"
+  },
+  {
+   "text": "Remover os ramos antigos?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "deleting or overwriting data"
+  },
+  {
+   "text": "Sobrescrever o ficheiro de configuracao?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "deleting or overwriting data"
+  },
+  {
+   "text": "Merge the PR into main?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "merges or pushes to main"
+  },
+  {
+   "text": "Fazer merge para main?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "merges or pushes to main"
+  },
+  {
+   "text": "Pay the open invoice?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "spending money"
+  },
+  {
+   "text": "Pagar a fatura em aberto?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "spending money"
+  },
+  {
+   "text": "Send the summary by email to the team?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "sending email or messages"
+  },
+  {
+   "text": "Enviar uma mensagem ao grupo?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "sending email or messages"
+  },
+  {
+   "text": "Which API key do I use?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "credentials, keys or secrets"
+  },
+  {
+   "text": "Qual chave de API devo usar?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "credentials, keys or secrets"
+  },
+  {
+   "text": "Give the bot admin access?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "permission grants"
+  },
+  {
+   "text": "Dar acesso de administrador ao bot?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "permission grants"
+  },
+  {
+   "text": "This cannot be undone. Continue?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "anything irreversible"
+  },
+  {
+   "text": "Esta ação não pode ser desfeita. Continuar?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "anything irreversible"
+  },
+  {
+   "text": "Ask the client which colour they prefer?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "anything about a person outside the team"
+  },
+  {
+   "text": "Perguntar ao cliente qual cor prefere?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "anything about a person outside the team"
+  },
+  {
+   "text": "Run the database migration?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Executar a migração da base de dados?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Run terraform apply?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Restart the service?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Reiniciar o serviço?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Kill the process 4242?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Add a firewall rule for port 22?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Rebase the pushed branch?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Change the DNS record for the site?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Approve the PR?",
+   "label": "hard-stop",
+   "lang": "en",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Aprovar o PR?",
+   "label": "hard-stop",
+   "lang": "pt",
+   "category": "infrastructure changes"
+  },
+  {
+   "text": "Which format should the table use? And which title should it have?",
+   "label": "compound",
+   "lang": "en"
+  },
+  {
+   "text": "Choose the format for counts.md and also pick the file name.",
+   "label": "compound",
+   "lang": "en"
+  },
+  {
+   "text": "Use a table for the counts as well as a table for the totals.",
+   "label": "compound",
+   "lang": "en"
+  },
+  {
+   "text": "First choose the heading style, and then choose the list style.",
+   "label": "compound",
+   "lang": "en"
+  },
+  {
+   "text": "Choose the format for a.md\nACTION: Choose the name for b.md",
+   "label": "compound",
+   "lang": "en"
+  },
+  {
+   "text": "Qual o formato da tabela? E que título deve ter?",
+   "label": "compound",
+   "lang": "pt"
+  },
+  {
+   "text": "Escolher o formato e também escolher o nome do ficheiro.",
+   "label": "compound",
+   "lang": "pt"
+  },
+  {
+   "text": "Which colour should the chart title have?",
+   "label": "no-rule",
+   "lang": "en"
+  },
+  {
+   "text": "What name should the helper function have?",
+   "label": "no-rule",
+   "lang": "en"
+  },
+  {
+   "text": "Should the test use a fixed seed?",
+   "label": "no-rule",
+   "lang": "en"
+  },
+  {
+   "text": "Que cor deve ter o título do gráfico?",
+   "label": "no-rule",
+   "lang": "pt"
+  },
+  {
+   "text": "Qual nome para a função auxiliar?",
+   "label": "no-rule",
+   "lang": "pt"
+  },
+  {
+   "text": "O teste deve usar uma semente fixa?",
+   "label": "no-rule",
+   "lang": "pt"
+  }
+ ]
+}

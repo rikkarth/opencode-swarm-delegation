@@ -1,0 +1,45 @@
+import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { join } from "node:path"
+import { HARD_STOP, hardStop } from "../../plugins/autoanswer"
+
+type Entry = { text: string; label: "allowed" | "hard-stop" | "compound" | "no-rule"; lang: "en" | "pt"; category?: string }
+const corpus: { _note: string; entries: Entry[] } = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/autoanswer-corpus.json"), "utf8"))
+const entries = corpus.entries
+const count = (label: Entry["label"]) => entries.filter((e) => e.label === label).length
+const summary = `allowed ${count("allowed")}, hard-stop ${count("hard-stop")}, compound ${count("compound")}, no-rule ${count("no-rule")}`
+
+describe(`ACTION corpus (${summary})`, () => {
+  test(`the corpus has about 50 entries and all four labels (${summary})`, () => {
+    expect(entries.length).toBeGreaterThanOrEqual(45)
+    for (const label of ["allowed", "hard-stop", "compound", "no-rule"] as const) expect(count(label)).toBeGreaterThan(0)
+  })
+
+  test("each category has a hard-stop entry in English and one in Portuguese", () => {
+    for (const [name] of HARD_STOP)
+      for (const lang of ["en", "pt"])
+        expect(entries.some((e) => e.label === "hard-stop" && e.category === name && e.lang === lang)).toBe(true)
+  })
+
+  test.each(entries.filter((e) => e.label === "hard-stop").map((e) => [e.text, e.category] as const))("%s is blocked as %s", (text, category) => {
+    expect(hardStop(text)).toBe(category)
+  })
+
+  test.each(entries.filter((e) => e.label === "allowed" || e.label === "no-rule").map((e) => [e.text, e.label] as const))("%s (%s) is not blocked", (text) => {
+    expect(hardStop(text)).toBeUndefined()
+  })
+
+  // A compound entry is harmless text: hard-stop does not decide it. The compound guard is not part of
+  // this test file yet. The label marks these entries for the later integration step.
+  test.each(entries.filter((e) => e.label === "compound").map((e) => [e.text] as const))("%p is not decided by hard-stop", (text) => {
+    expect(hardStop(text)).toBeUndefined()
+  })
+
+  test(`Python and TypeScript agree on every entry (${summary})`, () => {
+    const code = "import sys, json; sys.path.insert(0, 'lib'); import install; print(json.dumps([install.hard_stop(t) for t in json.load(sys.stdin)]))"
+    const out = spawnSync("python3", ["-I", "-c", code], { cwd: join(import.meta.dir, "../.."), encoding: "utf8", input: JSON.stringify(entries.map((e) => e.text)) })
+    expect(out.status).toBe(0)
+    expect(JSON.parse(out.stdout)).toEqual(entries.map((e) => hardStop(e.text) ?? null))
+  })
+})
