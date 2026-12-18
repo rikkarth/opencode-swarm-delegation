@@ -1,4 +1,14 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg">
+  <img src="docs/assets/hero-light.svg" alt="Flow diagram. You ask main. main discusses the work first and sends only settled work to one orchestrator. The orchestrator starts workers in parallel: explore workers do read-only search, general workers write and run commands. Tool calls, progress and retries stay with the orchestrator. Only three things come back to you: a short acknowledgement, an ACTION line for a thing only you can do, and the final result. Five plugins act on this path: model-allowlist allows only listed models, orchestrator-quiet holds progress and sends each ACTION once, subagent-cascade stops all workers when you interrupt, swarm-watchdog warns about stalled work, and autoanswer checks and logs auto-answers. Optional auto-answer: if a rule matches an ACTION and no hard stop applies, then in dry-run mode main shows the ACTION and adds an 'I would answer' line, and you still answer. In auto mode, main sends the answer and tells you in one line. Else you answer.">
+</picture>
+
 # opencode-swarm-delegation
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+You talk to one agent. It sends the work to workers in parallel. The noise stays in the middle.
 
 Status: v0.1.x, experimental. This project uses `experimental.subagent_depth`. It also uses prompts, and the model does not always obey them (see [Known limits](#known-limits)).
 
