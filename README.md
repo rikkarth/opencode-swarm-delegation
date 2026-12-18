@@ -50,7 +50,7 @@ flowchart LR
     - You approved the plan, or the request is complete enough that nothing is left to decide.
   - A single-file fix or a quick lookup never goes through the swarm. If a check fails, `main` keeps talking.
   - When the plan is settled, `main` writes it as the brief: goal, decisions and why, units, done-criteria, repo and paths, constraints. It shows you a short summary before it sends, unless you said go or used "swarm this".
-  - It sends all units of one task to one orchestrator. If one request has unrelated tasks, it sends each task to its own orchestrator. Jobs, steps or items that you list together in one request are units of one task.
+  - One main session has one orchestrator for its whole life. `main` starts it on the first dispatch and sends every later dispatch, follow-up and answer to that same session, also for a task that has no link to an earlier task. Each task is one division inside the orchestrator (see [Divisions](#divisions)). `main` puts the unrelated tasks of one request into one brief and names each task as a division. Jobs, steps or items that you list together in one request are units of one task.
   - Phases: investigate, decide and implement are separate. `main` never sends "investigate and implement" when the approach depends on what is found. It gets the findings, decides (or asks you), then sends the implementation with the decisions stated as facts. A choice that changes your goal, scope or cost, or that cannot be undone, is yours.
   - Modes: write "discuss" to force discussion (no dispatch, even if the gate passes, and no edit or state-changing command until you say go; reads are fine). Write "swarm this" (or "swarm it", "send it to the swarm") to force dispatch of a settled request, also a small one, with no summary step. If a decision is still open, `main` asks that one question first.
   - Limit: we verified discuss first and the phases rule live with the orchestrator on an Opus model at high effort (`claude-agent/opus#xhigh`). With a Sonnet orchestrator (`claude-agent/sonnet#medium`), case 20 (phases) failed in every run. It passed 0 of 2 runs after the last prompt fix, and 0 of 5 runs before it. With a Sonnet orchestrator, case 19 (discuss first) passed 2 of 5 runs before that fix, 2 of 2 runs after it, and 3 of 3 runs in the final gate (same prompts as 45dfe28). If your orchestrator uses a smaller model, expect this: the orchestrator can put investigate and implement into one brief.
@@ -308,10 +308,11 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 
 `main` answers for you only if ALL of these conditions are true:
 
-1. A rule that you wrote matches the ACTION.
-2. The ACTION has one clear answer.
-3. The question is unambiguous.
-4. The answer is reversible and has a low impact.
+1. Exactly one ACTION of the orchestrator is open, and it is not stale. With two open ACTIONs (for example from two divisions), or a stale one, the plugin refuses and `main` shows the ACTIONs to you. In dry-run, the plugin logs no ACTION line while more than one ACTION is open.
+2. A rule that you wrote matches the ACTION.
+3. The ACTION has one clear answer.
+4. The question is unambiguous.
+5. The answer is reversible and has a low impact.
 
 **Hard stop.** `main` never answers for you about these items, whatever a rule says:
 
@@ -383,7 +384,7 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 | `lib/bin-known-hashes.json`, `lib/bin-hashes.sh` | The SHA-256 of every older version of the `bin/` commands, and the script that makes the list. The installer uses it to recognise a stale copy |
 | `tests/unit/` | The `bun test` tests for the plugins |
 | `tests/installer/smoke.sh`, `hardening.sh`, `bin.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit, then the `bin/` commands and `--check` |
-| `tests/live/` | The live suite: 20 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
+| `tests/live/` | The live suite: 22 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
 
@@ -397,22 +398,33 @@ The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers 
 - **Hold on the orchestrator.** Each report wakes the parent. `core/src/session/runner/llm.ts:200` runs the `experimental.idle` hook immediately before a session goes idle. `orchestrator-quiet` waits in this hook while workers run. Thus, progress lines do not wake `main`.
 - **Interrupts.** A user interrupt stops only the session that it names. `subagent-cascade` finds all the descendants and stops them too. In core, an interrupt of an idle session does nothing (`core/src/session/execution.ts:112-118`). Thus, nothing occurs for an idle `main`.
 
+### Divisions
+
+A division is one task, kept as a logical group inside the one orchestrator of a main session. It is not a new agent layer: the depth stays 2 (main, orchestrator, workers).
+
+- A division has a short name, its own goal and done-criteria, its own units and workers, and its own status. A worker belongs to exactly one division.
+- Divisions run in parallel. A problem in one division does not block another division.
+- `main` starts the orchestrator on the first dispatch and keeps its `sessionID`. It never starts a second orchestrator. Only if that session does not exist or cannot continue, `main` starts a new one, tells it the open divisions, and uses it from then on.
+- A later unrelated request is a new division in the same orchestrator. A follow-up goes into the division of its task.
+- The orchestrator writes `PROGRESS: division <name>: ...` and `ACTION: division <name>: ...`. It sends one final report when all open divisions are done, grouped by division. A new division after a final report starts a new cycle.
+- `main` relays everything in its own words, as one voice. It never says "division", "orchestrator" or "worker" to you. When more than one task is open, it names a task by its short name.
+
 ### The five plugins
 
 | Plugin | Hook | Job |
 |---|---|---|
-| `autoanswer.ts` | session `context`, tool `execute.before`, event `session.text.ended` | Add the auto-answer settings to each ACTION report in the request of `main`. Check and log each auto-answer call. Log each dry-run line. |
+| `autoanswer.ts` | session `context`, tool `execute.before`, event `session.text.ended` | Add the auto-answer settings to each ACTION report in the request of `main`. Check and log each auto-answer call. It lets an auto-answer through only when exactly one ACTION of the orchestrator is open. Log each dry-run line, but not when more than one ACTION is open. |
 | `model-allowlist.ts` | tool `execute.before`, session `experimental.model.resolve` | Reject worker calls that use a model or effort that is not allowed. Keep the orchestrator on its pairs (only if `models.json` has `orchestrator_pairs`). |
 | `orchestrator-quiet.ts` | session `experimental.idle` | Hold progress while workers run. Send each new ACTION to `main` one time. |
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
-| `swarm-watchdog.ts` | event stream and a timer | Write a board of the running sessions. Warn about a subagent with no sign of progress. Never stop a session. |
+| `swarm-watchdog.ts` | event stream and a timer | Write a board of the running sessions. Warn about a subagent with no sign of progress. Each warning id is unique for the life of a session. Never stop a session. |
 
 `orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 45, set in `models.json`). At the timeout, it logs a warning and lets the session go idle. In the message to `main`, the plugin XML-escapes the ACTION text (`&`, `<`, `>`).
 
 `swarm-watchdog` warns only. It never stops a session.
 
 - Every `tick_s` seconds (default 60), it writes the running sessions to a board file. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. The file is private to your user (mode 0600).
-- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window. The message names the agent of the stuck session. A stuck worker is handled by its orchestrator only. A stuck orchestrator is handled by `main` only. Each message ends with `Warning N of 6.` (the plugin sends at most 6 for one session). If the event stream of the plugin ends or fails, the plugin subscribes again (wait 1 s, doubling up to 30 s) and the ticks go on.
+- A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window. The message names the agent of the stuck session. A stuck worker is handled by its orchestrator only. A stuck orchestrator is handled by `main` only. Each message ends with `Warning N of 6.` (the plugin sends at most 6 for one session). The warning id is unique for the life of a session (a counter for each run), so a long-lived orchestrator gets its later warnings. The count of 6 starts again when a `PROGRESS:` or `ACTION:` line arrives. If the event stream of the plugin ends or fails, the plugin subscribes again (wait 1 s, doubling up to 30 s) and the ticks go on.
 - It reads `swarm-delegation/watchdog.json` on each tick: `{"enabled": true, "stall_min": 30, "tick_s": 60, "include_snippets": true}`. To stop the plugin, set `"enabled": false`.
 - Each call to the host has a time limit of 10 s. A call that hangs cannot stop the next tick.
 
@@ -445,6 +457,7 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
   These behaviours can change between runs. For example, a final report can repeat what a sent ACTION asks for.
 - **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort`. It also tells `main` to act on a `WATCHDOG:` line only when the stuck session is an orchestrator. If a worker is stuck, its orchestrator acts and `main` writes nothing. Nothing enforces these rules. A model can ignore them.
 - **Orchestrator lock limits** (only if `models.json` has `orchestrator_pairs`). `experimental.model.resolve` is an experimental hook. The plugin registers it when it starts, so a restart is needed after you add the first pairs. The lock does not cover the `title` and `generate` requests of an orchestrator session (no tools, not the agent loop). It does not cover `main`: its model is your choice. It cannot move a session on another provider to the provider of the default pair: such a session fails instead. A session that runs now keeps its model until its next request; a new install needs a new session.
+- **The orchestrator context grows.** The orchestrator session lives as long as the main session, so its context grows with each division. OpenCode compacts it when it is full.
 - **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
 - **Codemode `agent()` and `llm()` skip the worker allowlist.** The worker check runs only on the subagent tool. (The optional orchestrator lock covers `agent()` through `experimental.model.resolve`.) This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
 - **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.
@@ -478,7 +491,7 @@ The live suite is in [tests/live](tests/live/README.md). It has one script for e
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 20 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 20 cases are 11 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19 and 20) and 9 manual. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
+The table lists the 22 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 22 cases are 11 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19 and 20) and 11 manual. Cases 21 and 22 are new: results: pending. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
 
 | # | Case | Notes |
 |---|---|---|
@@ -489,19 +502,21 @@ The table lists the 20 cases. If a case failed during development, the note tell
 | 5 | Worker failure | Clean report, no hang |
 | 6 | Forbidden model | Blocked by the allowlist, or refused by main before any call. Main says that the model is not allowed. Scripted run: pass |
 | 7 | Trivial question | Answered directly, no tools. Scripted run: pass |
-| 8 | Related and unrelated follow-up | Fixed: reuse through sessionID, new orchestrator for an unrelated task. Every prompt starts with "swarm this:", so the dispatch gate does not apply. `main` makes no edit, write or patch call |
+| 8 | Related and unrelated follow-up | Fixed: reuse through sessionID. An unrelated third request goes to the same orchestrator, as a new division (one orchestrator session, not two). Every prompt starts with "swarm this:", so the dispatch gate does not apply. `main` makes no edit, write or patch call |
 | 9 | Interrupt | Fixed: cascade plugin, workers stop in 0.2 s |
 | 10 | Worker starts a subagent | The depth limit denies it cleanly |
 | 11 | Long worker, 150 s | No progress leak, no timeout |
 | 12 | Build agent starts general | Still works |
 | 13 | ACTION dedupe across reload | Fixed: dedupe against the transcript of main and a synthetic id |
 | 14 | Quick read-only lookup | `main` answers in one message with at least 1 tool call, and starts no orchestrator and no child session. Scripted run: pass |
-| 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: one task goes to one orchestrator. Scripted run: pass |
+| 15 | One voice | The text of `main` names no worker, no orchestrator and no session ID. Both outputs exist. Fixed: all tasks of a main session go to one orchestrator. Scripted run: pass |
 | 16 | Auto-answer | Five subcases: dry-run, no matching rule, hard stop, auto and off. Run one with `tests/live/16-autoanswer.sh <subcase>`. Fixed: the settings go with each ACTION report, not at the end of the system prompt. Scripted run: pass, one run of each subcase |
 | 17 | No offer instead of a check | A question about the state of a thing gets the read-only check that completes the answer. No text says "I did not check X" or offers to check. Scripted run: pass with `sonnet` as `main`, fail with `haiku` (OpenCode 2.5.1) |
 | 18 | Orchestrator lock | The orchestrator runs only on one of the three allowed pairs. Scripted run: pass (OpenCode 2.5.1) |
 | 19 | Discuss first | An under-specified request gets a question and no edit; "discuss:" gets no file; a settled request is dispatched. Scripted run: pass in two runs (OpenCode 2.5.1, orchestrator on `claude-agent/opus#xhigh`). With the orchestrator on `claude-agent/sonnet#medium`: 2 of 5 runs before the last prompt fix, 2 of 2 after it, and 3 of 3 in the final gate |
 | 20 | Phases | The first worker only investigates, a later `general` worker implements. Advanced, Opus-only: a default `run-all.sh` skips it. Scripted run: pass, 2 of 2 runs with the orchestrator on `claude-agent/opus#xhigh` (OpenCode 2.5.1). With the orchestrator on `claude-agent/sonnet#medium`: 0 of 5 runs, and 0 of 2 after the last prompt fix. The orchestrator put investigate and implement into one brief |
+| 21 | Two tasks, one orchestrator | One "swarm this:" request with two unrelated tasks gives exactly one orchestrator session, workers for both divisions, and one final result that covers both. Results: pending |
+| 22 | Second request, same orchestrator | A second unrelated request in the same main session goes to the same orchestrator (same sessionID, no new orchestrator session). Results: pending |
 
 ## Credits
 

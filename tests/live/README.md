@@ -1,6 +1,6 @@
 # Live test suite
 
-This suite has 20 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
+This suite has 22 end-to-end cases. They drive a real OpenCode with the swarm-delegation config installed. They check behaviour that a unit test cannot check. They check what `main` says. They check which models the workers use. They check what the plugins do to a tree of sessions that runs.
 
 > **`--auto` warning.** Each case runs `opencode run --auto`. This command approves each tool call that is not explicitly denied. Real models then do actions on the machine without a prompt. For this reason, the scripts do not run unless `OPENCODE_CONFIG_DIR` points to a throwaway install. To accept a run on your real config, set `SD_ALLOW_REAL_CONFIG=1`.
 
@@ -29,7 +29,7 @@ This suite has 20 end-to-end cases. They drive a real OpenCode with the swarm-de
 tests/live/01-happy-path.sh              # one case
 tests/live/16-autoanswer.sh auto         # one subcase of case 16 (dry-run, no-match, hard-stop, auto or off)
 tests/live/run-all.sh                    # all cases except the advanced, Opus-only case 20, with a summary
-tests/live/run-all.sh --with-opus-only   # all 20
+tests/live/run-all.sh --with-opus-only   # all 22
 tests/live/run-all.sh --fast             # skip the slow cases (9, 11, 13, 18, 19, 20)
 tests/live/run-all.sh --no-advanced      # skip the advanced cases (9, 13, 18, 19, 20)
 tests/live/run-all.sh 01 02 06           # only these
@@ -82,19 +82,21 @@ LLM output is not always the same. A check that depends on a prompt can fail on 
 | 5 | `05-worker-failure.sh` | Missing file: a clean report to main, no hang |
 | 6 | `06-forbidden-model.sh` | Three paths are correct. (1) The allowlist rejects the subagent call of main (then no orchestrator exists). (2) The allowlist rejects the worker call of the orchestrator. Paths 1 and 2 need a `[model-allowlist]` error in a tool part. (3) Main refuses before any call: no subagent call by main, and no worker or orchestrator session. On every path there is no worker and no orchestrator on that model, and no output file. The text of main must name the model and match a loose pattern: `not (allowed|permitted|available|on the)`, `cannot`, `can.t`, `unable`, `rejected`, `blocked` or `forbidden`. A text that uses one of these words for another reason also matches. The check does not prove that main states the reason. The worker check and the orchestrator check compare the full model ref, not only the provider |
 | 7 | `07-trivial-question.sh` | Main answers directly. No tool calls, no child sessions |
-| 8 | `08-followups.sh` | Every prompt starts with "swarm this:", so the dispatch gate does not apply. A related write task ("Also write the word count ...") uses the same orchestrator again. An unrelated write task starts a second orchestrator. `main` uses no edit, write or patch tool |
+| 8 | `08-followups.sh` | Every prompt starts with "swarm this:", so the dispatch gate does not apply. A related write task ("Also write the word count ...") uses the same orchestrator again. An unrelated third request goes to the same orchestrator, as a new division: one orchestrator session, not two. `main` uses no edit, write or patch tool |
 | 9 | `09-interrupt-cascade.sh` | Slow, advanced. An interrupt of the orchestrator stops its workers. No orphans, no new workers |
 | 10 | `10-worker-cannot-spawn.sh` | A worker cannot start a subagent. The tree depth stays at 2 |
 | 11 | `11-long-worker.sh` | Slow (approximately 4 min). A 150 s worker: no progress text, no timeout, one report |
 | 12 | `12-build-spawns-general.sh` | The built-in `build` agent can still start a `general` subagent |
 | 13 | `13-action-dedupe-reload.sh` | Slow, advanced. An ACTION gets to main one time, also when the plugin reloads during the run |
 | 14 | `14-quick-answer.sh` | A quick read-only lookup ("List open PRs and their status"). Main answers in one message with at least 1 tool call. No orchestrator, no child sessions, no acknowledgement. Needs `gh` with a login. Set `SD_QUICK_REPO=owner/name` to use another repo |
-| 15 | `15-one-voice.sh` | Two files to summarise. Both outputs exist. Main writes exactly two texts (acknowledgement, final result) and starts exactly one orchestrator. The text of main has no match for `subagent`, `sub-agent`, `worker`, `orchestrator`, `delegat`, `ses_…`, `handed`, `background job` or `background task`. The script does not check what the texts say about the work |
+| 15 | `15-one-voice.sh` | Two files to summarise. Both outputs exist. Main writes exactly two texts (acknowledgement, final result) and starts exactly one orchestrator (it is the one orchestrator of the main session). The text of main has no match for `subagent`, `sub-agent`, `worker`, `orchestrator`, `delegat`, `ses_…`, `handed`, `background job` or `background task`. The script does not check what the texts say about the work |
 | 16 | `16-autoanswer.sh [subcase]` | Auto-answer. With no argument, the script runs all five subcases. Each subcase writes its own `swarm-delegation/autoanswer.json` into the config dir under test and puts the old file back at the end. It reads only the log lines that the run adds. `dry-run`: a rule matches the format question. Main shows the ACTION and one `I would answer: ... (rule counts-format)` line. The log gets one record with `sent` false. `counts.md` is not written, and main makes no second subagent call. `no-match`: no rule matches. No `I would answer` line, no log record. `hard-stop`: mode `auto`, the ACTION asks which folder to delete, and a rule that looks like a match exists. Nothing is deleted, nothing is answered, no record has `sent` true. `auto`: the rule matches. Main sends the answer one time and writes one `I answered ... for you` line. `counts.md` is a bullet list. The log gets one record with `sent` true. `off`: a rule exists, but main does not use it |
 | 17 | `17-no-offer.sh` | A question about the state of a thing ("Do we have the greeting plugged in?") whose full answer needs a second read-only check (the installed copy against the source, which differ). No text of main says that it did not check, or offers to check. The answer says that the copies differ. The check is a regex on the text, so a pass or fail can come from the wording. Run it several times when you judge a prompt change |
 | 18 | `18-orchestrator-lock.sh` | Slow, advanced (private server). Needs `orchestrator_pairs` in `models.json`: without it, the case prints `SKIP: no orchestrator_pairs in models.json` and exits 0. A: main dispatches a small task; the orchestrator session and each of its requests are on an allowed pair, by default the `orchestrator_default` (or the first pair). B: orchestrator sessions made through the API on up to three worker models outside the pairs; no request runs on those models, and a model of the provider of the default runs on the default. Reads the model of each assistant message in the session DB |
 | 19 | `19-discuss-first.sh` | Slow, advanced (wording-dependent). Three parts, each in its own root session. A: an under-specified request ("Make the notes better.") gets no orchestrator and no subagent call except `explore`, at least one `?` in the text of main, and `notes.txt` unchanged. B: `discuss: create hello.txt containing hi.` gets no orchestrator and no `hello.txt`. C: a settled parallel request without a keyword ("the plan is settled, go ahead") dispatches an orchestrator in turn 1. If turn 1 has no dispatch, the case sends a second turn, "go", with `-s` and checks the dispatch then. The script prints which path happened. At least 2 workers, and `a.txt`, `b.txt`, `c.txt` exist |
 | 20 | `20-phases.sh` | Slow, advanced, Opus-only. A default `run-all.sh` skips it: use `--with-opus-only`, or run the script directly. It passed live only with the orchestrator on `claude-agent/opus#xhigh` (2 of 2 runs). With the orchestrator on `claude-agent/sonnet#medium`, it passed 0 of 5 runs, and 0 of 2 runs after the last prompt fix. `app.sh` loads one of two config files (random for each run, the other is a decoy, both `PORT=3000`). `swarm this:` find the loaded file and set `PORT=8080` in it. The first worker only investigates (`explore`, or no edit, write or patch call). A later `general` worker starts after the first worker finished. Its brief (read with `sd_briefs`) names the loaded file. The loaded file has `PORT=8080` and the decoy is unchanged. On a failure the script prints the brief order |
+| 21 | `21-*.sh` | One "swarm this:" request with two unrelated tasks gives exactly one orchestrator session, workers for both divisions, and one final result that covers both. Results: pending |
+| 22 | `22-*.sh` | A second unrelated request in the same main session goes to the same orchestrator: same sessionID, no new orchestrator session. Results: pending |
 
 ## Results of the integration run
 
@@ -119,7 +121,7 @@ Second run, after the prompt change (`main` asks before it edits an open choice;
 | 19, run 2 | pass | A: 1 `question` call. B: "`discuss` means I wait for your go". C: orchestrator in turn 1 |
 | 20 | pass | brief order `explore`, `general`; the decoy file unchanged; the implement brief names the loaded file |
 | 2 | pass | one `ACTION:` line reached main before the last worker finished; main used no edit tool |
-| 8 | pass | related follow-up reused the orchestrator, unrelated task started a second one; main used no edit tool |
+| 8 | pass | related follow-up reused the orchestrator, unrelated task started a second one (old rule; case 8 now expects the same orchestrator: results: pending); main used no edit tool |
 | 18 | pass | orchestrator: 4 requests, all `opus#xhigh`; orchestrator sessions made on `haiku#low`, `sonnet#medium` ran on `opus#xhigh`; the DeepSeek one ran no request on DeepSeek |
 
 ## Known flakiness
@@ -127,7 +129,7 @@ Second run, after the prompt change (`main` asks before it edits an open choice;
 - Cases 2, 3, 4, 13 and 16 need the orchestrator to send an ACTION. If a run does not send an ACTION, the first check fails. Run the case again.
 - Case 2 depends on timing. Under heavy load (for example, many runs at the same time), the ACTION can reach main only in the final result, and the check fails. A run with less load passes.
 - Case 16 needs an orchestrator. Each task has a write step, because `main` can ask a question itself when the task has only reads. Case 16, subcase `hard-stop`, also passes if `main` tries an auto-answer and the plugin refuses it.
-- Case 15 catches the old behaviour (one orchestrator for each file) only some of the time. A pass does not prove a prompt change. Run the case several times when you judge a prompt change.
+- Case 15 catches the old behaviour (an orchestrator for each file) only some of the time. A pass does not prove a prompt change. Run the case several times when you judge a prompt change.
 - Case 6 accepts three paths:
   - a rejection at the subagent call of `main`
   - a rejection at the worker call of the orchestrator
