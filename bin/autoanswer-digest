@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""autoanswer-digest: a short plain-text summary of the recent auto-answer log.
+
+Read-only. Reads <config>/swarm-delegation/autoanswer.log.jsonl and prints the
+records of the last N hours: counts per rule, the sent answers, the dry-run
+would-answer records, and the refusals with their reasons.
+
+Usage: autoanswer-digest [--hours N] [<log path>]
+  --hours N   the window in hours (default 24)
+  <log path>  default: ${OPENCODE_CONFIG_DIR:-~/.config/opencode}/swarm-delegation/autoanswer.log.jsonl
+
+A missing or empty log prints one line. A bad JSON line is skipped and counted.
+Unknown fields are ignored. Exit status 2 for wrong arguments, otherwise 0.
+"""
+import json
+import os
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+
+MAX_ACTION = 80
+MAX_LISTED = 5
+
+
+def usage_error(msg):
+    sys.stderr.write(f"autoanswer-digest: {msg}\nUsage: autoanswer-digest [--hours N] [<log path>]\n")
+    sys.exit(2)
+
+
+def parse_args(argv):
+    hours, path, i = 24.0, None, 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-h", "--help"):
+            print((__doc__ or "").strip())
+            sys.exit(0)
+        if a == "--hours":
+            i += 1
+            if i >= len(argv):
+                usage_error("--hours needs a number")
+            try:
+                hours = float(argv[i])
+            except ValueError:
+                usage_error(f"bad number for --hours: {argv[i]}")
+            if hours <= 0:
+                usage_error("--hours must be more than 0")
+        elif a.startswith("-"):
+            usage_error(f"unknown option: {a}")
+        elif path is None:
+            path = a
+        else:
+            usage_error("only one log path is allowed")
+        i += 1
+    if path is None:
+        base = os.environ.get("OPENCODE_CONFIG_DIR") or os.path.expanduser("~/.config/opencode")
+        path = os.path.join(base, "swarm-delegation", "autoanswer.log.jsonl")
+    return hours, path
+
+
+def parse_ts(s):
+    try:
+        t = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def cut(s, n):
+    s = " ".join(str(s if s is not None else "").split())
+    return s if len(s) <= n else s[: n - 3] + "..."
+
+
+def read(path, since):
+    recs, bad = [], 0
+    try:
+        f = open(path, encoding="utf-8", errors="replace")
+    except OSError:
+        return recs, bad
+    with f:
+        for line in f:
+            if not line.strip():
+                continue
+            try:
+                r = json.loads(line)
+                t = parse_ts(r["ts"])
+            except (ValueError, KeyError, TypeError):
+                bad += 1
+                continue
+            if not isinstance(r, dict) or t is None:
+                bad += 1
+                continue
+            if t >= since:
+                recs.append(r)
+    return recs, bad
+
+
+def listed(lines, title, items):
+    lines.append(f"{title}: {len(items)}")
+    for r in items[:MAX_LISTED]:
+        lines.append(f"  {cut(r.get('rule'), 24)} -> {cut(r.get('answer'), 24)} | {cut(r.get('action') or '(no action)', MAX_ACTION)}")
+    if len(items) > MAX_LISTED:
+        lines.append(f"  ... {len(items) - MAX_LISTED} more")
+
+
+def main():
+    hours, path = parse_args(sys.argv[1:])
+    since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    recs, bad = read(path, since)
+    label = f"{hours:g} hours"
+    if not recs:
+        print(f"no auto-answer records in the last {label}" + (f" ({bad} bad lines skipped)" if bad else ""))
+        return
+    sent = [r for r in recs if r.get("sent") is True]
+    would = [r for r in recs if r.get("sent") is not True and r.get("mode") == "dry-run" and not r.get("reason")]
+    refused = [r for r in recs if r.get("sent") is not True and r not in would]
+    lines = [f"auto-answer, last {label}: {len(recs)} records, {len(sent)} sent, {len(would)} would-answer, {len(refused)} refused"]
+    rules = Counter(str(r.get("rule") or "(none)") for r in recs)
+    lines.append("rules: " + ", ".join(f"{k} {v}" for k, v in rules.most_common(6)) + (" ..." if len(rules) > 6 else ""))
+    if sent:
+        listed(lines, "sent", sent)
+    if would:
+        listed(lines, "would answer (dry-run)", would)
+    if refused:
+        reasons = Counter(str(r.get("reason") or "(no reason)") for r in refused)
+        lines.append(f"refused: {len(refused)}")
+        for k, v in reasons.most_common(8):
+            lines.append(f"  {cut(k, 40)}: {v}")
+    if bad:
+        lines.append(f"skipped {bad} bad lines")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()
