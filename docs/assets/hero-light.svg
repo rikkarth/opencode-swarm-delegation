@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 672" width="1200" height="672" role="img" aria-labelledby="title desc">
+<title id="title">opencode-swarm-delegation: how a task flows</title>
+<desc id="desc">You talk to main. main discusses first and sends only settled work to one orchestrator. The orchestrator starts explore and general workers in parallel. Tool calls, progress lines and retries stay with the orchestrator. Only three things reach you: a short acknowledgement, an ACTION line for a thing only you can do, and the final result. Five plugins act on the path: model-allowlist, orchestrator-quiet, subagent-cascade, swarm-watchdog and autoanswer. Optional auto-answer: if a rule matches an ACTION and no hard stop applies, then in dry-run mode main shows the ACTION and adds an I would answer line, and you still answer. In auto mode, main sends the answer and tells you in one line. Else you answer.</desc>
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#57606a"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#0a6e63"/></marker>
+<marker id="ax" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#b3261e"/></marker>
+</defs>
+<style>.s{font-family:ui-sans-serif, system-ui, -apple-system, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;}.m{font-family:ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;, monospace;}.tx{fill:#1f2328;} .mu{fill:#57606a;} .sg{fill:#0a6e63;} .st{fill:#b3261e;}.flow{animation:flow 1.6s linear infinite;}@keyframes flow{to{stroke-dashoffset:-28;}}@media (prefers-reduced-motion: reduce){.flow{animation:none;}}</style>
+<rect x="0.5" y="0.5" width="1199" height="671" rx="16" fill="#fafbfc" stroke="#d8dee4"/>
+<text class="m tx" x="40" y="62" font-size="34" font-weight="700" letter-spacing="-0.5">opencode-swarm-delegation</text>
+<text class="s mu" x="40" y="96" font-size="19">You talk to one agent. It sends the work to workers in parallel. The noise stays in the middle.</text>
+<rect x="580" y="140" width="580" height="216" rx="14" fill="#eef1f4" stroke="#9aa5b0" stroke-dasharray="5 5"/>
+<text class="s mu" x="610" y="164" font-size="16">Tool calls, progress and retries stay here</text>
+<text class="s mu" x="1140" y="164" font-size="16" text-anchor="end">Workers run in parallel</text>
+<rect x="40" y="178" width="170" height="160" rx="12" fill="#e3f2ef" stroke="#0a6e63" stroke-width="1"/>
+<text class="s tx" x="58" y="212" font-size="22" font-weight="700">You</text>
+<text class="s mu" x="58" y="240" font-size="16">You get only:</text>
+<text class="s sg" x="58" y="268" font-size="17" font-weight="600">1  On it.</text>
+<text class="s sg" x="58" y="292" font-size="17" font-weight="600">2  ACTION: …</text>
+<text class="s sg" x="58" y="316" font-size="17" font-weight="600">3  Final result</text>
+<rect x="280" y="178" width="220" height="160" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="m tx" x="300" y="214" font-size="22" font-weight="700">main</text>
+<text class="s mu" x="300" y="246" font-size="17">Talks to you</text>
+<text class="s mu" x="300" y="270" font-size="17">Discusses first</text>
+<text class="s mu" x="300" y="294" font-size="17">Dispatch gate:</text>
+<text class="s mu" x="300" y="318" font-size="17">settled work only</text>
+<rect x="610" y="178" width="220" height="160" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="m tx" x="630" y="214" font-size="22" font-weight="700">orchestrator</text>
+<text class="s mu" x="630" y="246" font-size="17">Middle layer</text>
+<text class="s mu" x="630" y="270" font-size="17">Absorbs the noise</text>
+<text class="s mu" x="630" y="294" font-size="17">Optional model lock</text>
+<rect x="910" y="178" width="230" height="70" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="m tx" x="930" y="208" font-size="20" font-weight="700">explore</text>
+<text class="s mu" x="930" y="234" font-size="17">Read-only search</text>
+<rect x="910" y="268" width="230" height="70" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="m tx" x="930" y="298" font-size="20" font-weight="700">general</text>
+<text class="s mu" x="930" y="324" font-size="17">Writes, runs commands</text>
+<path d="M212,230 L276,230" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<text class="s mu" x="245.0" y="254" font-size="16" text-anchor="middle">ask</text>
+<path d="M502,230 L606,230" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<text class="s mu" x="540" y="254" font-size="16" text-anchor="middle">task</text>
+<path d="M832,230 C872,230 870,213 906,213" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<path d="M832,230 C872,230 870,293 906,293" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<path d="M908,318 C870,318 870,306 834,306" stroke="#57606a" stroke-width="1.5" fill="none" stroke-dasharray="4 4" marker-end="url(#ah)"/>
+<line class="tick" x1="867.9" y1="196.3" x2="872.9" y2="196.3" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="853.6" y1="192.2" x2="859.6" y2="192.2" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="885.8" y1="305.6" x2="895.8" y2="305.6" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="845.3" y1="295.3" x2="851.8" y2="295.3" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="881.8" y1="242.1" x2="888.8" y2="242.1" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="879.5" y1="188.1" x2="889.2" y2="188.1" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="885.6" y1="253.8" x2="891.7" y2="253.8" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="858.2" y1="323.0" x2="863.6" y2="323.0" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="877.2" y1="206.3" x2="883.1" y2="206.3" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="850.2" y1="209.6" x2="859.5" y2="209.6" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="864.1" y1="290.3" x2="872.3" y2="290.3" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="889.4" y1="198.5" x2="896.0" y2="198.5" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="845.7" y1="277.5" x2="853.7" y2="277.5" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="885.2" y1="226.8" x2="893.7" y2="226.8" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="861.8" y1="275.6" x2="867.9" y2="275.6" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="842.5" y1="254.1" x2="848.4" y2="254.1" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="865.7" y1="298.7" x2="875.6" y2="298.7" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<line class="tick" x1="885.3" y1="261.4" x2="894.6" y2="261.4" stroke="#9aa5b0" stroke-width="2" stroke-linecap="round"/>
+<path d="M608,306 L504,306" stroke="#0a6e63" stroke-width="2.5" fill="none" marker-end="url(#as)"/>
+<path d="M278,306 L214,306" stroke="#0a6e63" stroke-width="2.5" fill="none" marker-end="url(#as)"/>
+<path class="flow" d="M608,306 L504,306" stroke="#0a6e63" stroke-width="6" fill="none" stroke-dasharray="0 28" stroke-linecap="round"/>
+<path class="flow" d="M278,306 L214,306" stroke="#0a6e63" stroke-width="6" fill="none" stroke-dasharray="0 28" stroke-linecap="round"/>
+<rect x="400.5" y="110" width="169.5" height="28" rx="14" fill="#eef1f4" stroke="#b9c3cd"/>
+<text class="m tx" x="485.2" y="129" font-size="16" text-anchor="middle">model-allowlist</text>
+<text class="s mu" x="386.5" y="129" font-size="16" text-anchor="end">Allowed models only</text>
+<line x1="540" y1="138" x2="540" y2="226" stroke="#9aa5b0" stroke-width="1"/>
+<circle cx="540" cy="226" r="3.5" fill="#fafbfc" stroke="#57606a" stroke-width="1.5"/>
+<line x1="538" y1="376" x2="538" y2="310" stroke="#9aa5b0" stroke-width="1"/>
+<circle cx="538" cy="310" r="3.5" fill="#fafbfc" stroke="#57606a" stroke-width="1.5"/>
+<rect x="400.7" y="376" width="198.6" height="28" rx="14" fill="#eef1f4" stroke="#b9c3cd"/>
+<text class="m tx" x="500.0" y="395" font-size="16" text-anchor="middle">orchestrator-quiet</text>
+<text class="s mu" x="500" y="428" font-size="16" text-anchor="middle">Holds progress, sends ACTIONs</text>
+<line x1="770" y1="376" x2="730" y2="338" stroke="#9aa5b0" stroke-width="1"/>
+<circle cx="730" cy="338" r="3.5" fill="#fafbfc" stroke="#57606a" stroke-width="1.5"/>
+<rect x="700.4" y="376" width="179.2" height="28" rx="14" fill="#eef1f4" stroke="#b9c3cd"/>
+<text class="m tx" x="790.0" y="395" font-size="16" text-anchor="middle">subagent-cascade</text>
+<text class="s mu" x="790" y="428" font-size="16" text-anchor="middle">Interrupt stops all workers</text>
+<line x1="1060" y1="376" x2="1060" y2="356" stroke="#9aa5b0" stroke-width="1"/>
+<circle cx="1060" cy="356" r="3.5" fill="#fafbfc" stroke="#57606a" stroke-width="1.5"/>
+<rect x="980.1" y="376" width="159.8" height="28" rx="14" fill="#eef1f4" stroke="#b9c3cd"/>
+<text class="m tx" x="1060.0" y="395" font-size="16" text-anchor="middle">swarm-watchdog</text>
+<text class="s mu" x="1060" y="428" font-size="16" text-anchor="middle">Warns on stalls</text>
+<text class="s tx" x="40" y="506" font-size="19" font-weight="700">Optional auto-answer</text>
+<rect x="40.0" y="520" width="121.0" height="28" rx="14" fill="#eef1f4" stroke="#b9c3cd"/>
+<text class="m tx" x="100.5" y="539" font-size="16" text-anchor="middle">autoanswer</text>
+<text class="s mu" x="40" y="574" font-size="16">Checks and logs answers</text>
+<rect x="270" y="482" width="110" height="44" rx="12" fill="#e3f2ef" stroke="#0a6e63" stroke-width="1"/>
+<text class="s sg" x="325.0" y="510.0" font-size="17" text-anchor="middle" font-weight="700">ACTION</text>
+<path d="M315,340 L315,478" stroke="#0a6e63" stroke-width="1.5" fill="none" stroke-dasharray="3 4" marker-end="url(#as)"/>
+<path d="M382,504 L416,504" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<rect x="420" y="482" width="160" height="44" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="s tx" x="500.0" y="510.0" font-size="17" text-anchor="middle">Rule matches?</text>
+<path d="M582,504 L636,504" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<text class="s mu" x="609" y="494" font-size="16" text-anchor="middle">yes</text>
+<rect x="640" y="482" width="130" height="44" rx="12" fill="#fbeceb" stroke="#b3261e" stroke-width="1"/>
+<text class="s st" x="705.0" y="510.0" font-size="17" text-anchor="middle" font-weight="700">Hard stop?</text>
+<path d="M772,504 L806,504" stroke="#57606a" stroke-width="1.5" fill="none"/>
+<text class="s mu" x="789" y="494" font-size="16" text-anchor="middle">no</text>
+<path d="M806,504 C830,504 830,474 852,474" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<path d="M806,504 C830,504 830,542 852,542" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<rect x="856" y="456" width="304" height="36" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="s tx" x="870" y="480" font-size="16"><tspan class="m">auto</tspan><tspan dx="12">Answer sent, one line to you</tspan></text>
+<rect x="856" y="522" width="304" height="64" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="s tx" x="870" y="546" font-size="16"><tspan class="m">dry-run</tspan><tspan dx="12">“I would answer: …”</tspan></text>
+<text class="s mu" x="870" y="572" font-size="16">Sends nothing. You still answer.</text>
+<rect x="600" y="556" width="160" height="40" rx="12" fill="#ffffff" stroke="#b9c3cd" stroke-width="1"/>
+<text class="s tx" x="680" y="582" font-size="17" font-weight="600" text-anchor="middle">You answer</text>
+<path d="M500,528 L500,576 L596,576" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<text class="s mu" x="490" y="556" font-size="16" text-anchor="end">no</text>
+<path d="M705,528 L705,552" stroke="#b3261e" stroke-width="1.5" fill="none" marker-end="url(#ax)"/>
+<text class="s st" x="715" y="548" font-size="16" font-weight="600">yes</text>
+<path d="M854,576 L764,576" stroke="#57606a" stroke-width="1.5" fill="none" marker-end="url(#ah)"/>
+<text class="s st" x="420" y="628" font-size="16"><tspan font-weight="700">Hard stops:</tspan> production and deploys, deleting data, merges and pushes to main, money,</text>
+<text class="s st" x="420" y="650" font-size="16">messages, secrets, permission grants, irreversible acts, people outside the team.</text>
+</svg>
