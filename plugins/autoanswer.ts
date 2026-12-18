@@ -8,6 +8,9 @@
  *     "rules": [ { "id": "docs-stale-lines", "when": "plain text: the routine question",
  *                  "answer": "the text to send back", "note": "optional" } ],
  *     "examples": [ ...ignored... ] }
+ * Optional rule field `must_match`: a case-insensitive regular expression (1-200 characters). The plugin
+ * refuses an auto-answer when the ACTION does not match it (reason "must_match"). A value that does not
+ * compile makes the plugin ignore the rule.
  * A missing file, invalid JSON, a wrong top-level type or an unknown mode all mean "off". A rule with
  * `"example": true`, and everything under "examples", is ignored. A rule that is not complete is ignored.
  * A rule whose `when` or `answer` text matches a hard-stop category (HARD_STOP) is ignored. The plugin
@@ -75,7 +78,7 @@ const AGENT = "main"
 
 export const MODES = ["off", "dry-run", "auto"] as const
 export type Mode = (typeof MODES)[number]
-export type Rule = { id: string; when: string; answer: string; note?: string }
+export type Rule = { id: string; when: string; answer: string; note?: string; must_match?: string }
 export type Config = { mode: Mode; rules: Rule[]; problems: string[] }
 
 export const MAX_RULES = 50
@@ -255,6 +258,30 @@ const OFF = (problems: string[] = []): Config => ({ mode: "off", rules: [], prob
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim() !== ""
 const flat = (s: string) => s.replace(/\s+/g, " ").trim()
 
+export const MAX_MUST_MATCH = 200
+
+/**
+ * The optional fields of a rule. Returns the fields to keep, or the problem text when a field is not
+ * correct (then the plugin ignores the rule).
+ * - `must_match`: a regular expression, case-insensitive, 1-200 characters. The ACTION must also match it.
+ */
+export function ruleExtras(r: any): Partial<Rule> | string {
+  const out: Partial<Rule> = {}
+  if (r.must_match !== undefined) {
+    if (!nonEmpty(r.must_match) || r.must_match.length > MAX_MUST_MATCH) return `"must_match" must be text of 1-${MAX_MUST_MATCH} characters.`
+    try {
+      new RegExp(r.must_match, "i")
+    } catch (e) {
+      return `"must_match" is not a correct regular expression (${(e as Error).message}).`
+    }
+    out.must_match = r.must_match
+  }
+  return out
+}
+
+/** True when the rule has no `must_match`, or when the ACTION matches it (case-insensitive). */
+export const mustMatch = (rule: Rule, action: string): boolean => !rule.must_match || new RegExp(rule.must_match, "i").test(action)
+
 /** Parse the file text. `undefined` means that the file is missing. Never throws. */
 export function parseConfig(text: string | undefined, source = "autoanswer.json"): Config {
   if (text === undefined) return OFF()
@@ -286,8 +313,10 @@ export function parseConfig(text: string | undefined, source = "autoanswer.json"
     const stop = hardStop(`${r.when}\n${r.answer}`)
     if (stop) return problems.push(`${label}: the rule is about "${stop}", a hard-stop category. The plugin never auto-answers it, and ignores the rule.`)
     if (rules.length >= MAX_RULES) return problems.push(`${label}: more than ${MAX_RULES} rules. The plugin ignores it.`)
+    const extra = ruleExtras(r)
+    if (typeof extra === "string") return problems.push(`${label}: ${extra} The plugin ignores it.`)
     ids.add(r.id)
-    rules.push({ id: r.id, when: flat(r.when), answer: flat(r.answer), ...(typeof r.note === "string" ? { note: r.note } : {}) })
+    rules.push({ id: r.id, when: flat(r.when), answer: flat(r.answer), ...(typeof r.note === "string" ? { note: r.note } : {}), ...extra })
   })
   return { mode, rules, problems }
 }
@@ -326,6 +355,9 @@ export function loadConfig(path = configPath()): Config {
 
 export const SETTINGS_HEADING = "# Auto-answer settings"
 
+/** The limits of a rule for the settings part: "" when the rule has none. */
+export const ruleLimits = (r: Rule): string => (r.must_match ? `, the ACTION must also match /${r.must_match}/i` : "")
+
 /** The settings part for `main`, or undefined in mode "off". */
 export function settingsBlock(cfg: Config): string | undefined {
   if (cfg.mode === "off") return undefined
@@ -341,7 +373,7 @@ export function settingsBlock(cfg: Config): string | undefined {
     return lines.join("\n")
   }
   lines.push("Rules:")
-  for (const r of cfg.rules) lines.push(`- rule ${r.id}: when ${JSON.stringify(r.when)}, the answer is ${JSON.stringify(r.answer)}`)
+  for (const r of cfg.rules) lines.push(`- rule ${r.id}: when ${JSON.stringify(r.when)}, the answer is ${JSON.stringify(r.answer)}${ruleLimits(r)}`)
   lines.push("")
   lines.push("For each new ACTION, compare the ACTION with each rule. Check the HARD STOP list first.")
   lines.push("Never match an ACTION that asks more than one thing.")
@@ -571,6 +603,11 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
     appendLog(logRecord({ ...base, sent: false, reason }), paths.log)
     throw new Error(`[${SOURCE}] ${why} Do not answer for the user. Show the ACTION to the user as usual.`)
   }
+  // A refusal of a rule limit: the log gets the short reason code, the error gets the words.
+  const refuseAs = (code: string, why: string): never => {
+    appendLog(logRecord({ ...base, sent: false, reason: code }), paths.log)
+    throw new Error(`[${SOURCE}] ${why} (${code}) Do not answer for the user. Show the ACTION to the user as usual.`)
+  }
   if (cfg.mode !== "auto") refuse(`Auto-answer is not on: the mode is "${cfg.mode}".`)
   if (typeof target !== "string" || !target) refuse("The call has no sessionID. An auto-answer goes to the session that asked.")
   const rule = cfg.rules.find((r) => r.id === marker.rule)
@@ -585,6 +622,7 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   const open = openActions(messages, target, paths.log)
   if (open.length > 1) refuse("There is more than one open ACTION from that session.")
   if (open.length === 0 || open[0].key !== key) refuse("There is no open ACTION from that session.")
+  if (!mustMatch(rule!, action)) refuseAs("must_match", `The ACTION does not match the "must_match" text of rule "${rule!.id}".`)
   appendLog(logRecord({ ...base, answer: rule!.answer, sent: true }), paths.log)
 }
 
@@ -621,11 +659,14 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
       continue
     }
     const stop = hardStop(found.action)
+    const rule = cfg.rules.find((r) => r.id === l.rule)!
     const reason = stop
       ? `The ACTION is about "${stop}", a hard-stop category.`
       : isCompound(found.action, found.action.split("\n"))
         ? "compound"
-        : undefined
+        : !mustMatch(rule, found.action)
+          ? "must_match"
+          : undefined
     appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: found.action, answer: l.answer, sent: false, key: found.key, reason }), paths.log)
   }
   return lines.length
