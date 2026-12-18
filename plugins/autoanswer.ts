@@ -32,11 +32,19 @@
  *   "AUTO-ANSWER rule <id>: <answer>" is an auto-answer. The plugin lets it through only if ALL of these
  *   are true: the mode is "auto", the call has a sessionID, the rule is active, the answer is the answer
  *   text of the rule, an ACTION from that session is in the transcript of `main`, the ACTION and the
- *   answer match no hard-stop category, and that ACTION has no auto-answer yet. Else the plugin throws,
- *   and `main` shows the ACTION to the user. The plugin logs each auto-answer call (sent true or false).
+ *   answer match no hard-stop category, that ACTION has no auto-answer yet, and it is the only open
+ *   ACTION from that session. Else the plugin throws, and `main` shows the ACTION to the user. The plugin
+ *   logs each auto-answer call (sent true or false).
+ *   Open ACTION: a report (synthetic message) with ACTION lines that came after the last message that the
+ *   user typed, and whose key has no sent record. One orchestrator session runs many divisions, so two
+ *   ACTIONs from one session can be open at the same time; then the plugin cannot tell which ACTION the
+ *   answer is for, and refuses. The same report sent twice (by orchestrator-quiet, then by core) is one
+ *   ACTION. Only synthetic and user messages count, not the tool calls of `main`.
  *   Fail closed: if the host has no tool hook, nothing can check a call, so mode "auto" works as "dry-run".
  * - event `session.text.ended` (each text of `main`): a line "I would answer: <answer> (rule <id>)" is a
- *   dry-run decision. The plugin logs it with sent false. If the event stream ends or fails, the plugin
+ *   dry-run decision. The plugin logs it with sent false, against the ACTION only if exactly one ACTION is
+ *   open and it is the newest one. Else the record has `action` null, a reason, and `open` (the number of
+ *   open ACTIONs). If the event stream ends or fails, the plugin
  *   subscribes again after a wait: 1 s, then 2 s, 4 s and so on, to a maximum of 60 s. The wait goes back
  *   to 1 s after an event arrives. There is one subscription at a time.
  *
@@ -45,8 +53,9 @@
  * generation number on globalThis, so an old loop stops at its next step if dispose did not run.
  *
  * Log: $OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.log.jsonl (0600), one JSON object per line:
- *   { "ts", "mode", "rule", "action", "answer", "sent", "key", "reason"? }
- * `action` and `answer` are on one line, with obvious secrets masked (redact() of swarm-watchdog), and
+ *   { "ts", "mode", "rule", "action", "answer", "sent", "key", "reason"?, "open"? }
+ * `action` is null when the plugin cannot tell which ACTION a dry-run line is for; then `open` is the
+ * number of open ACTIONs. `action` and `answer` are on one line, with obvious secrets masked (redact() of swarm-watchdog), and
  * cut to 300 characters. `key` is a hash of the asking session and the ACTION: it lets the plugin find
  * an ACTION that already has an auto-answer. No session id is in the log.
  */
@@ -273,7 +282,7 @@ export function settingsBlock(cfg: Config): string | undefined {
     )
   } else {
     lines.push(
-      `If a rule matches: call the subagent tool with the sessionID of the orchestrator that asked. The prompt is exactly "${AUTO_PREFIX} rule <id>: <answer>". Then write ONE line: "I answered <the subject in 2-6 words> for you: <answer>". Do not show the ACTION.`,
+      `If a rule matches: call the subagent tool with the sessionID of the orchestrator. The prompt is exactly "${AUTO_PREFIX} rule <id>: <answer>". Then write ONE line: "I answered <the subject in 2-6 words> for you: <answer>". Do not show the ACTION.`,
     )
   }
   return lines.join("\n")
@@ -319,21 +328,32 @@ export const clean = (text: string, max = MAX_LOG_TEXT): string => {
 export const actionKey = (childID: string, action: string) =>
   createHash("sha256").update(`${childID}\n${flat(action).toLowerCase()}`).digest("hex").slice(0, 24)
 
-export type LogRecord = { ts: string; mode: Mode; rule: string; action: string; answer: string; sent: boolean; key: string; reason?: string }
+export type LogRecord = {
+  ts: string
+  mode: Mode
+  rule: string
+  action: string | null
+  answer: string
+  sent: boolean
+  key: string
+  reason?: string
+  open?: number
+}
 
 export function logRecord(
-  o: { mode: Mode; rule: string; action: string; answer: string; sent: boolean; key?: string; reason?: string },
+  o: { mode: Mode; rule: string; action: string | null; answer: string; sent: boolean; key?: string; reason?: string; open?: number },
   now = new Date(),
 ): LogRecord {
   return {
     ts: now.toISOString(),
     mode: o.mode,
     rule: clean(o.rule, 64),
-    action: clean(o.action),
+    action: o.action === null ? null : clean(o.action),
     answer: clean(o.answer),
     sent: o.sent,
     key: o.key ?? "",
     ...(o.reason ? { reason: o.reason } : {}),
+    ...(o.open !== undefined ? { open: o.open } : {}),
   }
 }
 
@@ -347,23 +367,28 @@ export function appendLog(rec: LogRecord, path = logPath()): void {
   }
 }
 
-/** True when the log has a sent record for this key. */
-export function alreadySent(key: string, path = logPath()): boolean {
+/** The keys of the sent records in the log. */
+export function sentKeys(path = logPath()): Set<string> {
+  const out = new Set<string>()
   let text = ""
   try {
     text = readFileSync(path, "utf8")
   } catch {
-    return false
+    return out
   }
-  return text.split("\n").some((l) => {
+  for (const l of text.split("\n")) {
     try {
       const r = JSON.parse(l)
-      return r?.sent === true && r?.key === key
+      if (r?.sent === true && typeof r?.key === "string" && r.key) out.add(r.key)
     } catch {
-      return false
+      // A broken line is not a sent record.
     }
-  })
+  }
+  return out
 }
+
+/** True when the log has a sent record for this key. */
+export const alreadySent = (key: string, path = logPath()): boolean => sentKeys(path).has(key)
 
 // ---- the transcript of main -----------------------------------------------------------------
 
@@ -377,16 +402,47 @@ const contextOf = async (ctx: any, sessionID: string): Promise<any[]> => {
  * session that sent it. With `childID`, only reports from that session count.
  */
 export async function latestAction(ctx: any, mainID: string, childID?: string): Promise<{ action: string; childID: string } | undefined> {
-  const messages = await contextOf(ctx, mainID).catch(() => [])
+  return newestAction(await contextOf(ctx, mainID).catch(() => []), childID)
+}
+
+type Found = { action: string; childID: string }
+
+/** The ACTION lines of one transcript entry, if it is a report (synthetic) with ACTION lines. */
+const reportAction = (m: any, childID?: string): Found | undefined => {
+  const from = m?.metadata?.childID
+  if (m?.type !== "synthetic" || typeof from !== "string") return undefined
+  if (childID !== undefined && from !== childID) return undefined
+  const lines = actionLines(unescapeXml(String(m.text ?? "")))
+  return lines.length ? { action: lines.join("\n"), childID: from } : undefined
+}
+
+/** The newest report with ACTION lines in `messages`. With `childID`, only reports from that session count. */
+export function newestAction(messages: any[], childID?: string): Found | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]
-    const from = m?.metadata?.childID
-    if (m?.type !== "synthetic" || typeof from !== "string") continue
-    if (childID !== undefined && from !== childID) continue
-    const lines = actionLines(unescapeXml(String(m.text ?? "")))
-    if (lines.length) return { action: lines.join("\n"), childID: from }
+    const found = reportAction(messages[i], childID)
+    if (found) return found
   }
   return undefined
+}
+
+/**
+ * The open ACTIONs in `messages`, oldest first: reports with ACTION lines after the last message that the
+ * user typed, whose key has no sent record in the log. One key counts once (the same report can arrive
+ * twice). With `childID`, only reports from that session count. Reads only synthetic and user messages.
+ */
+export function openActions(messages: any[], childID: string | undefined, log = logPath()): (Found & { key: string })[] {
+  const sent = sentKeys(log)
+  const out: (Found & { key: string })[] = []
+  const keys = new Set<string>()
+  for (let i = messages.length - 1; i >= 0 && messages[i]?.type !== "user"; i--) {
+    const found = reportAction(messages[i], childID)
+    if (!found) continue
+    const key = actionKey(found.childID, found.action)
+    if (sent.has(key) || keys.has(key)) continue
+    keys.add(key)
+    out.unshift({ ...found, key })
+  }
+  return out
 }
 
 // ---- hooks ------------------------------------------------------------------------------------
@@ -434,7 +490,10 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   if (!marker) return
   const cfg = loadConfig(paths.cfg)
   const target = e?.input?.sessionID
-  const found = typeof target === "string" && target && typeof e?.sessionID === "string" ? await latestAction(ctx, e.sessionID, target) : undefined
+  const hasTarget = typeof target === "string" && target !== "" && typeof e?.sessionID === "string"
+  // One read of the transcript for both checks, so they see the same messages.
+  const messages: any[] = hasTarget ? await contextOf(ctx, e.sessionID).catch(() => []) : []
+  const found = hasTarget ? newestAction(messages, target) : undefined
   const action = found?.action ?? ""
   const key = found ? actionKey(found.childID, found.action) : ""
   const base = { mode: cfg.mode, rule: marker.rule, action, answer: marker.answer, key }
@@ -451,6 +510,10 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   const stop = hardStop(action) ?? hardStop(marker.answer)
   if (stop) refuse(`The ACTION is about "${stop}", a hard-stop category.`)
   if (alreadySent(key, paths.log)) refuse("This ACTION already has an auto-answer.")
+  // Fail closed: the answer must be for the one open ACTION from that session, and that must be the newest one.
+  const open = openActions(messages, target, paths.log)
+  if (open.length > 1) refuse("There is more than one open ACTION from that session.")
+  if (open.length === 0 || open[0].key !== key) refuse("There is no open ACTION from that session.")
   appendLog(logRecord({ ...base, answer: rule!.answer, sent: true }), paths.log)
 }
 
@@ -471,16 +534,23 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
   const lines = wouldAnswers(text)
   if (lines.length === 0) return 0
   const cfg = loadConfig(paths.cfg)
-  const found = await latestAction(ctx, d.sessionID)
-  const action = found?.action ?? ""
+  // The same rule as for an auto-answer call: a line belongs to an ACTION only if exactly one ACTION is
+  // open and it is the newest one. Else the plugin cannot tell which ACTION it is for: it logs no ACTION.
+  const messages = await contextOf(ctx, d.sessionID).catch(() => [])
+  const open = openActions(messages, undefined, paths.log)
+  const newest = newestAction(messages)
+  const found = open.length === 1 && newest && open[0].key === actionKey(newest.childID, newest.action) ? open[0] : undefined
+  const unknown =
+    open.length > 1 ? "more than one open ACTION" : open.length === 0 ? "no open ACTION" : "the newest ACTION already has an auto-answer"
   for (const l of lines) {
+    if (!found) {
+      appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: null, answer: l.answer, sent: false, key: "", reason: unknown, open: open.length }), paths.log)
+      continue
+    }
     const rule = cfg.rules.find((r) => r.id === l.rule)
-    const stop = hardStop(action)
+    const stop = hardStop(found.action)
     const reason = !rule ? `There is no active rule "${l.rule}".` : stop ? `The ACTION is about "${stop}", a hard-stop category.` : undefined
-    appendLog(
-      logRecord({ mode: cfg.mode, rule: l.rule, action, answer: l.answer, sent: false, key: found ? actionKey(found.childID, found.action) : "", reason }),
-      paths.log,
-    )
+    appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: found.action, answer: l.answer, sent: false, key: found.key, reason }), paths.log)
   }
   return lines.length
 }

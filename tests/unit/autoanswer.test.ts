@@ -265,6 +265,12 @@ describe("what main gets", () => {
     expect(text).toContain(`- rule format-b: when "${RULE.when}", the answer is "${RULE.answer}"`)
   })
 
+  test("auto: the part names the one orchestrator", () => {
+    const text = settingsBlock({ mode: "auto", rules: [RULE], problems: [] })!
+    expect(text).toContain("call the subagent tool with the sessionID of the orchestrator. The prompt")
+    expect(text).not.toContain("that asked")
+  })
+
   test("no rules: the part says so", () => {
     expect(settingsBlock({ mode: "auto", rules: [], problems: [] })).toContain("Rules: none. Do not answer an ACTION for the user.")
   })
@@ -449,6 +455,84 @@ describe("auto-answer calls (execute.before)", () => {
     const p = files({ mode: "auto", rules: [RULE] })
     await onSubagentCall(fakeCtx([report("orch", ask)]), call('AUTO-ANSWER rule format-b: "use format b"'), p)
     expect(logLines(p.log)[0]).toMatchObject({ sent: true, answer: "Use format B." })
+  })
+})
+
+describe("divisions: one orchestrator session, several ACTIONs", () => {
+  const docs = "ACTION: division docs: choose the format A or B for counts.md."
+  const tests = "ACTION: division tests: choose bail or no bail for the runner."
+  const typed = (text: string) => ({ type: "user", content: [{ type: "text", text }] })
+  const answer = "AUTO-ANSWER rule format-b: Use format B."
+
+  test("two open ACTIONs from different divisions: the call is refused, nothing is sent", async () => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    await expect(onSubagentCall(fakeCtx([report("orch", docs), report("orch", tests)]), call(answer), p)).rejects.toThrow(
+      "Show the ACTION to the user as usual.",
+    )
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(1)
+    expect(recs[0].sent).toBe(false)
+    expect(recs[0].reason).toMatch(/more than one open ACTION/)
+    expect(recs.some((r) => r.sent === true)).toBe(false)
+  })
+
+  test("after the docs ACTION was auto-answered, the one open ACTION (tests) is allowed", async () => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    writeFileSync(p.log, JSON.stringify(logRecord({ mode: "auto", rule: "format-b", action: docs, answer: RULE.answer, sent: true, key: actionKey("orch", docs) })) + "\n")
+    await onSubagentCall(fakeCtx([report("orch", docs), report("orch", tests)]), call(answer), p)
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(2)
+    expect(recs[1].sent).toBe(true)
+    expect(recs[1].key).toBe(actionKey("orch", tests))
+    expect(recs[1].action).toContain("division tests")
+  })
+
+  test("a stale ACTION (the user answered it) is refused", async () => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    const ctx = fakeCtx([report("orch", docs), typed("B please"), report("orch", "PROGRESS: division tests: working")])
+    await expect(onSubagentCall(ctx, call(answer), p)).rejects.toThrow("Show the ACTION to the user as usual.")
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(1)
+    expect(recs[0].sent).toBe(false)
+    expect(recs[0].reason).toMatch(/no open ACTION from that session/)
+  })
+
+  test("an ACTION after the user's message is open again; the one before it is not counted", async () => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    await onSubagentCall(fakeCtx([report("orch", docs), typed("B please"), report("orch", tests)]), call(answer), p)
+    expect(logLines(p.log)[0]).toMatchObject({ sent: true, key: actionKey("orch", tests) })
+  })
+
+  test("the same report sent twice is one open ACTION", async () => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    await onSubagentCall(fakeCtx([report("orch", tests), report("orch", tests)]), call(answer), p)
+    expect(logLines(p.log)[0]).toMatchObject({ sent: true, key: actionKey("orch", tests) })
+  })
+
+  test("an open ACTION from another session does not count against this one", async () => {
+    const p = files({ mode: "auto", rules: [RULE] })
+    await onSubagentCall(fakeCtx([report("other", docs), report("orch", tests)]), call(answer), p)
+    expect(logLines(p.log)[0]).toMatchObject({ sent: true, key: actionKey("orch", tests) })
+  })
+
+  test("different division names give different keys", () => {
+    expect(actionKey("orch", "ACTION: division docs: pick A or B.")).not.toBe(actionKey("orch", "ACTION: division tests: pick A or B."))
+  })
+
+  test("dry-run with two open ACTIONs: the line is logged with no ACTION", async () => {
+    const p = files({ mode: "dry-run", rules: [RULE] })
+    const ev = { type: "session.text.ended", data: { sessionID: "main", assistantMessageID: "msg_2", ordinal: 0, text: "I would answer: Use format B. (rule format-b)" } }
+    expect(await onText(fakeCtx([report("orch", docs), report("orch", tests)]), ev, p)).toBe(1)
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(1)
+    expect(recs[0]).toMatchObject({ action: null, sent: false, reason: "more than one open ACTION", open: 2, key: "" })
+  })
+
+  test("dry-run with no open ACTION: the line is logged with no ACTION", async () => {
+    const p = files({ mode: "dry-run", rules: [RULE] })
+    const ev = { type: "session.text.ended", data: { sessionID: "main", assistantMessageID: "msg_3", ordinal: 0, text: "I would answer: Use format B. (rule format-b)" } }
+    await onText(fakeCtx([report("orch", docs), typed("B please")]), ev, p)
+    expect(logLines(p.log)[0]).toMatchObject({ action: null, sent: false, reason: "no open ACTION", open: 0 })
   })
 })
 
