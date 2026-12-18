@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -1544,6 +1545,30 @@ def diff_head(old, new, name, limit=16):
     return "\n".join(out)
 
 
+AUTOANSWER_LINT_TIMEOUT_S = 30
+
+
+def autoanswer_lint_notes(src, cfg):
+    """Run bin/autoanswer-lint of this repo on the installed autoanswer.json, when bun is on PATH. Returns
+    its output lines as notes: the file holds the settings of the user, so a lint finding is not drift.
+    No bun, or no file: no note (a silent skip). The parser and the lint stay in the plugin: the lint
+    command imports plugins/autoanswer.ts. Bun gets no transpiler cache, so --check still writes nothing."""
+    path = os.path.join(cfg, MANIFEST_DIR, AUTOANSWER_FILE)
+    bun = shutil.which("bun")
+    if bun is None or not os.path.isfile(path):
+        return []
+    env = dict(os.environ, OPENCODE_CONFIG_DIR=cfg, BUN_RUNTIME_TRANSPILER_CACHE_PATH="0")
+    cmd = [bun, os.path.join(src, "bin", "autoanswer-lint"), path]
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=AUTOANSWER_LINT_TIMEOUT_S, env=env, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [f"auto-answer lint: it did not run ({exc})"]
+    if out.returncode == 0:
+        return []
+    lines = [line.strip() for line in (out.stdout + out.stderr).splitlines() if line.strip()]
+    return [f"auto-answer lint: {line}" for line in lines] or [f"auto-answer lint: exit status {out.returncode}"]
+
+
 def cmd_check(args):
     """Read-only drift check. Returns 0 when everything installed equals this repo, 1 when not.
     Compares: the plugins, the bin commands, the main and orchestrator agents in opencode.json
@@ -1613,6 +1638,9 @@ def cmd_check(args):
                 notes.append(f"{MANIFEST_DIR}/watchdog.json differs from the defaults (your settings: not drift)")
         except ValueError as exc:
             drift.append(f"{MANIFEST_DIR}/watchdog.json: not valid ({exc})")
+
+    # autoanswer.json: the settings of the user. The lint findings are notes, not drift.
+    notes.extend(autoanswer_lint_notes(src, cfg))
 
     # opencode.json: the agents, default_agent and the depth
     if cfg_text is None:

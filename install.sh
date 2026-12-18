@@ -13,6 +13,8 @@ Usage: ./install.sh [options]
   --check                    Read-only drift check. Compare the plugins, the bin commands, the main and
                              orchestrator agents (with overlay.json), models.json and watchdog.json with this
                              repo. Exit 0 when equal. Exit 1 and list the differences when not. Writes nothing.
+                             When bun is on PATH, it also runs bin/autoanswer-lint on autoanswer.json. Its
+                             findings are notes, not drift: they do not change the exit status.
   --uninstall                Remove the items that this installer added (see swarm-delegation/manifest.json).
   --force                    Replace an existing main agent, orchestrator agent, edited plugin or edited bin
                              command. The installer keeps backups. --force also writes a read-only opencode.json, accepts model refs

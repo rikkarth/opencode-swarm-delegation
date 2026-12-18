@@ -216,6 +216,43 @@ expect_fail "$inst" --check --force --config-dir "$c"
 "$inst" --check --config-dir "$work/new-cfg-dir" > /dev/null 2>&1 && fail "--check of a missing dir passed"
 [ ! -e "$work/new-cfg-dir" ] || fail "--check created the config dir"
 
+# --- --check runs the auto-answer lint when bun is on PATH. Its findings are notes, not drift.
+c="$(fresh chk3)"
+b="$(fresh chkbin3)"
+"$inst" --config-dir "$c" --bin-dir "$b" --no-detect --models "$models" > /dev/null
+cat > "$c/swarm-delegation/autoanswer.json" <<'JSON'
+{"mode": "dry-run", "rules": [{"id": "bare-yes", "when": "The orchestrator asks if it can go on with the next step of the plan.", "answer": "yes"}]}
+JSON
+# A PATH without bun: every PATH dir that has a bun is left out.
+nobun=""
+IFS=: read -r -a path_dirs <<< "$PATH"
+for d in "${path_dirs[@]}"; do
+  [ -n "$d" ] && [ ! -x "$d/bun" ] && nobun="${nobun:+$nobun:}$d"
+done
+PATH="$nobun" command -v bun > /dev/null 2>&1 && fail "the PATH without bun still has bun"
+before="$(tree_hash "$work")"
+out="$(PATH="$nobun" "$inst" --check --config-dir "$c" --bin-dir "$b")" || fail "--check without bun failed: $out"
+grep -q "No drift" <<< "$out" || fail "--check without bun does not say that there is no drift: $out"
+grep -qi "lint\|bun" <<< "$out" && fail "--check without bun is not silent about the lint: $out"
+[ "$(tree_hash "$work")" = "$before" ] || fail "--check without bun wrote something"
+if command -v bun > /dev/null 2>&1; then
+  out="$("$inst" --check --config-dir "$c" --bin-dir "$b")" || fail "a lint warning made --check fail: $out"
+  grep -q 'Note: auto-answer lint: warning: .*rule "bare-yes": the "answer" is only "yes"' <<< "$out" || fail "--check does not show the lint warning: $out"
+  grep -q "No drift" <<< "$out" || fail "a lint warning is drift: $out"
+  # a rule that the plugin ignores is a note too
+  printf '{"mode": "dry-run", "rules": [{"id": "bad-re", "when": "The orchestrator asks which format to use for the report.", "answer": "Use B.", "must_match": "("}]}\n' > "$c/swarm-delegation/autoanswer.json"
+  out="$("$inst" --check --config-dir "$c" --bin-dir "$b")" || fail "an ignored rule made --check fail: $out"
+  grep -q 'Note: auto-answer lint: problem: .*rule 1 "bad-re": "must_match"' <<< "$out" || fail "--check does not show the ignored rule: $out"
+  # a clean file gives no lint note
+  printf '{"mode": "dry-run", "rules": [{"id": "fmt", "when": "The orchestrator asks which format to use for the report.", "answer": "Use format B."}]}\n' > "$c/swarm-delegation/autoanswer.json"
+  before="$(tree_hash "$work")"
+  out="$("$inst" --check --config-dir "$c" --bin-dir "$b")" || fail "--check failed on a clean autoanswer.json: $out"
+  grep -q "auto-answer lint" <<< "$out" && fail "a clean autoanswer.json gives a lint note: $out"
+  [ "$(tree_hash "$work")" = "$before" ] || fail "--check with the lint wrote something"
+else
+  echo "note: bun is not on PATH. The --check lint case with bun is skipped."
+fi
+
 # --- the list of commands equals bin/, and the known hashes cover the git history
 listed="$(python3 - "$ROOT" <<'PY'
 import importlib.util, sys
