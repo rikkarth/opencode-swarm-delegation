@@ -606,6 +606,10 @@ describe("compound ACTIONs (isCompound)", () => {
     ['"and then"', "ACTION: choose format A or B, AND THEN the file name."],
     // A "?" in a URL query string counts: the guard fails closed.
     ["a URL with a query string and a question", "ACTION: use https://example.com/a?b=1 for the link?"],
+    ['"e também"', "ACTION: escolher o formato A ou B e também o nome do ficheiro."],
+    ['"e tambem" without the accent', "ACTION: escolher o formato A ou B e tambem o nome do ficheiro."],
+    ['"bem como"', "ACTION: escolher o formato A ou B, bem como o nome do ficheiro."],
+    ['"e depois"', "ACTION: escolher o estilo do título E DEPOIS o estilo da lista."],
   ])("compound: %s", (_name, text) => {
     expect(isCompound(text, text.split("\n"))).toBe(true)
   })
@@ -616,6 +620,9 @@ describe("compound ACTIONs (isCompound)", () => {
     ['"then" alone', "ACTION: choose format A or B, then I write counts.md."],
     ['"as well" without "as"', "ACTION: choose format A or B for beta as well."],
     ["words that only contain the phrases", "ACTION: choose the band then the brand: A or B."],
+    ['"depois de" without "e"', "ACTION: usar o formato B depois de correr os testes."],
+    ['"também" alone', "ACTION: usar também o formato B para o ficheiro beta."],
+    ['"bem" alone', "ACTION: o formato B está bem para o ficheiro beta."],
   ])("not compound: %s", (_name, text) => {
     expect(isCompound(text, text.split("\n"))).toBe(false)
   })

@@ -321,7 +321,7 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 `main` answers for you only if ALL of these conditions are true:
 
 1. Exactly one ACTION of the orchestrator is open, and it is not stale. With two open ACTIONs (for example from two divisions), or a stale one, the plugin refuses and `main` shows the ACTIONs to you. In dry-run, the plugin logs no ACTION line while more than one ACTION is open.
-2. The ACTION asks only one thing. The plugin refuses a compound ACTION: one with 2 or more `?`, with more than one `ACTION:` line in the report, or with the words "and also", "as well as" or "and then". Each `?` counts, also a `?` in a URL.
+2. The ACTION asks only one thing. The plugin refuses a compound ACTION: one with 2 or more `?`, with more than one `ACTION:` line in the report, or with the words "and also", "as well as", "and then", or the Portuguese "e também" (also "e tambem"), "bem como" or "e depois". Each `?` counts, also a `?` in a URL.
 3. A rule that you wrote matches the ACTION.
 4. The ACTION has one clear answer.
 5. The question is unambiguous.

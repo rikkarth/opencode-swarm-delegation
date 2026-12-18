@@ -42,17 +42,8 @@ describe(`ACTION corpus (${summary})`, () => {
     const action = asAction(text)
     return isCompound(action, action.split("\n"))
   }
-  // Known gap: the guard phrases are English only. This entry asks two things ("e também" is "and
-  // also"), but the guard does not find it. The test shows the gap, so a change to the guard is seen.
-  const KNOWN_GAPS = ["Escolher o formato e também escolher o nome do ficheiro."]
-
-  test.each(entries.filter((e) => e.label === "compound" && !KNOWN_GAPS.includes(e.text)).map((e) => [e.text] as const))("%p is compound", (text) => {
+  test.each(entries.filter((e) => e.label === "compound").map((e) => [e.text] as const))("%p is compound", (text) => {
     expect(compound(text)).toBe(true)
-  })
-
-  test.each(KNOWN_GAPS.map((t) => [t] as const))("known gap: %p is not found by the guard", (text) => {
-    expect(entries.some((e) => e.text === text && e.label === "compound")).toBe(true)
-    expect(compound(text)).toBe(false)
   })
 
   test.each(entries.filter((e) => e.label === "allowed" || e.label === "no-rule").map((e) => [e.text, e.label] as const))("%p (%s) is not compound", (text) => {

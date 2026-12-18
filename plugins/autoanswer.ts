@@ -245,11 +245,14 @@ const HARD_STOP_RE: [string, RegExp][] = HARD_STOP.map(([name, src]) => [name, n
 /** The first hard-stop category that the text matches, or undefined. */
 export const hardStop = (text: string): string | undefined => HARD_STOP_RE.find(([, re]) => re.test(text))?.[0]
 
-const COMPOUND_RE = /\b(?:and\s+also|as\s+well\s+as|and\s+then)\b/i
+// Portuguese: "e também" (also without the accent), "bem como", "e depois". Accented letters are \uXXXX
+// escapes, as in HARD_STOP. No \b touches an accented letter.
+const COMPOUND_RE = /\b(?:and\s+also|as\s+well\s+as|and\s+then|e\s+tamb[e\u00e9]m|bem\s+como|e\s+depois)\b/i
 
 /**
  * True when an ACTION asks more than one thing: 2 or more "?" in the ACTION text, more than one ACTION
- * line in the report, or the words "and also", "as well as" or "and then". A rule answers one thing only.
+ * line in the report, or the words "and also", "as well as", "and then", "e também", "bem como" or "e depois".
+ * A rule answers one thing only.
  * Each "?" counts, also a "?" in a URL query string: the guard fails closed. `lines` are the ACTION
  * lines of the report (default: the ACTION lines in `text`).
  */
