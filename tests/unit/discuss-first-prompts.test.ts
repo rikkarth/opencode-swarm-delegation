@@ -145,9 +145,9 @@ describe("discuss first: critical older rules", () => {
       // The orchestrator model rule is optional: the installer renders it from models.json
       // (orchestrator_pairs) in place of this placeholder, and to nothing without pairs.
       "{{ORCHESTRATOR_RULE}}",
-      "Send ALL units of ONE task to ONE orchestrator.",
-      "Keep one orchestrator session per task.",
-      "If you started more than one orchestrator",
+      "ONE ORCHESTRATOR: this session has ONE orchestrator for its whole life.",
+      "DIVISIONS: send each task as one division.",
+      "The orchestrator sends ONE final report when all of its open divisions are done, grouped by division.",
       "reply with ONE short, natural acknowledgement (2-6 words)",
       "COMPLETE ANSWERS:",
       "Never end a reply with \"I did not check X\"",
@@ -176,9 +176,10 @@ describe("discuss first: critical older rules", () => {
 // orchestrator line "a follow-up that needs a write goes to a writer" adds 34 more.
 // The live-gate fixes add 31 words to main ("dispatch: never do that work yourself") and 27 words
 // to the orchestrator (a task that must first find what to change).
+// The one-orchestrator change adds 122 words to main and 168 words to the orchestrator.
 // The caps below add exactly that difference to the discuss-first caps.
-const AUTOANSWER_WORDS_MAIN = 475 + 31
-const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27
+const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122
+const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27 + 168
 
 describe("prompt size", () => {
   test("main is not longer than before the change (2492 words, plus the auto-answer section)", () => {

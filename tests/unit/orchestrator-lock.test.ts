@@ -36,7 +36,7 @@ describe("orchestrator lock: installer and prompts", () => {
 
   test("the main prompt has a placeholder for the lock rule and no lock text of its own", () => {
     const main: string = agents.main.system
-    expect(main).toContain("even if the task is small.\n{{ORCHESTRATOR_RULE}}- If you")
+    expect(main).toContain("names the division of that task.\n{{ORCHESTRATOR_RULE}}- The orchestrator sends ONE final report")
     expect(main).not.toContain("ORCHESTRATOR MODEL")
     expect(main).not.toContain("claude-agent")
   })
@@ -47,7 +47,7 @@ describe("orchestrator lock: installer and prompts", () => {
     expect(r.main).toContain(
       '- ORCHESTRATOR MODEL: on EVERY orchestrator call, new or follow-up, set the `model` of the subagent tool to "provider-y/model-c#medium". ' +
         'This rule overrides the "NEVER set this" note in the tool description. ' +
-        `The only allowed models are ${PAIRS.join(", ")}. Never use another model or a lower effort. When in doubt, use provider-x/model-b#low.\n- If you`,
+        `The only allowed models are ${PAIRS.join(", ")}. Never use another model or a lower effort. When in doubt, use provider-x/model-b#low.\n- The orchestrator sends ONE final report`,
     )
     expect(r.main).not.toContain("{{")
   })

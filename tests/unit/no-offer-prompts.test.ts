@@ -65,7 +65,7 @@ describe("no offer instead of a read-only check: main", () => {
       "Never write a session ID in a reply to the user.",
       'If you could not check a result, say "I could not verify X".',
       "reply with ONE short, natural acknowledgement (2-6 words)",
-      "Send ALL units of ONE task to ONE orchestrator.",
+      "ONE ORCHESTRATOR: this session has ONE orchestrator for its whole life.",
       "Act on a WATCHDOG wakeup only when the stuck session is an orchestrator, or an explore worker that you started yourself.",
       "ERRORS:",
       "HARNESS INPUT:",
