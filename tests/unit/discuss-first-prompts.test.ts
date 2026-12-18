@@ -180,9 +180,10 @@ describe("discuss first: critical older rules", () => {
 // The abort rule (the orchestrator continues each open division) adds 25 more words to main: 147 in total.
 // Auto-answer tier 1 adds 4 words to main.
 // Auto-answer tier 1 hard-stop category adds 3 words to main.
+// The swarm-scope change adds 48 words to main and 24 words to the orchestrator.
 // The caps below add exactly that difference to the discuss-first caps.
-const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25 + 4 + 3
-const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27 + 168
+const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25 + 4 + 3 + 48
+const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27 + 168 + 24
 
 describe("prompt size", () => {
   test("main is not longer than before the change (2492 words, plus the auto-answer section)", () => {
