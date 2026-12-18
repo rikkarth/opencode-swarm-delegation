@@ -447,6 +447,10 @@ A division is one task, kept as a logical group inside the one orchestrator of a
 - The orchestrator writes `PROGRESS: division <name>: ...` and `ACTION: division <name>: ...`. It sends one final report when all open divisions are done, grouped by division. A new division after a final report starts a new cycle.
 - `main` relays everything in its own words, as one voice. It never says "division", "orchestrator" or "worker" to you. When more than one task is open, it names a task by its short name.
 
+### Finish the chain
+
+Agents can report a routine next step as a to-do for you, for example "it needs a rebase before it merges". The prompts of `main` and the orchestrator now have the rule FINISH THE CHAIN. If the next step is mechanical, reversible and part of the work that you asked for, the agent does it: it rebases on the new main, resolves a trivial conflict, fixes stale text in the files that it changed, re-runs tests, pushes its own branch, and lands a PR that it was told to land (fast-forward only). It reports the result, not the to-do. It asks you only for a taste review, spending money, deleting or overwriting data, a message to a person outside the team, a secret, or a real open choice. An ACTION never lists the agent's own next steps. The rule never widens the task, and it does not change a hard stop. `main` sends the follow-up step to the orchestrator as part of the task, and the orchestrator tells each worker to do the mechanical follow-up steps of its unit. The rule is prompt-only. Unit tests check its text. No live case checks the behaviour yet.
+
 ### The five plugins
 
 | Plugin | Hook | Job |
