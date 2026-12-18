@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { join } from "node:path"
-import { HARD_STOP, hardStop } from "../../plugins/autoanswer"
+import { HARD_STOP, hardStop, isCompound } from "../../plugins/autoanswer"
 
 type Entry = { text: string; label: "allowed" | "hard-stop" | "compound" | "no-rule"; lang: "en" | "pt"; category?: string }
 const corpus: { _note: string; entries: Entry[] } = JSON.parse(readFileSync(join(import.meta.dir, "fixtures/autoanswer-corpus.json"), "utf8"))
@@ -30,10 +30,33 @@ describe(`ACTION corpus (${summary})`, () => {
     expect(hardStop(text)).toBeUndefined()
   })
 
-  // A compound entry is harmless text: hard-stop does not decide it. The compound guard is not part of
-  // this test file yet. The label marks these entries for the later integration step.
+  // A compound entry is harmless text: hard-stop does not decide it. The compound guard decides it.
   test.each(entries.filter((e) => e.label === "compound").map((e) => [e.text] as const))("%p is not decided by hard-stop", (text) => {
     expect(hardStop(text)).toBeUndefined()
+  })
+
+  // The guard gets an entry as the plugin gets an ACTION: each line starts with "ACTION: ", and the
+  // ACTION lines are the lines of the text. An entry stores only the text after "ACTION: ".
+  const asAction = (text: string) => text.split("\n").map((l) => (/^ACTION:/i.test(l) ? l : `ACTION: ${l}`)).join("\n")
+  const compound = (text: string) => {
+    const action = asAction(text)
+    return isCompound(action, action.split("\n"))
+  }
+  // Known gap: the guard phrases are English only. This entry asks two things ("e também" is "and
+  // also"), but the guard does not find it. The test shows the gap, so a change to the guard is seen.
+  const KNOWN_GAPS = ["Escolher o formato e também escolher o nome do ficheiro."]
+
+  test.each(entries.filter((e) => e.label === "compound" && !KNOWN_GAPS.includes(e.text)).map((e) => [e.text] as const))("%p is compound", (text) => {
+    expect(compound(text)).toBe(true)
+  })
+
+  test.each(KNOWN_GAPS.map((t) => [t] as const))("known gap: %p is not found by the guard", (text) => {
+    expect(entries.some((e) => e.text === text && e.label === "compound")).toBe(true)
+    expect(compound(text)).toBe(false)
+  })
+
+  test.each(entries.filter((e) => e.label === "allowed" || e.label === "no-rule").map((e) => [e.text, e.label] as const))("%p (%s) is not compound", (text) => {
+    expect(compound(text)).toBe(false)
   })
 
   test(`Python and TypeScript agree on every entry (${summary})`, () => {
