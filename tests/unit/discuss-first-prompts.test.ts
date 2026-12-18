@@ -181,11 +181,11 @@ describe("discuss first: critical older rules", () => {
 // Auto-answer tier 1 adds 4 words to main.
 // Auto-answer tier 1 hard-stop category adds 3 words to main.
 // The swarm-scope change adds 48 words to main and 24 words to the orchestrator.
-// The finish-the-chain rule adds 104 words to main. The finish-the-chain rule adds 136 words to the orchestrator.
+// The finish-the-chain rule adds 113 words to main. The finish-the-chain rule adds 136 words to the orchestrator.
 // Both numbers are net: they count the rule, the lines that go with it and the words that were trimmed
 // from other sentences, and they are the exact delta over the cap that was left.
 // The caps below add exactly that difference to the discuss-first caps.
-const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25 + 4 + 3 + 48 + 104
+const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25 + 4 + 3 + 48 + 113
 const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27 + 168 + 24 + 136
 
 describe("prompt size", () => {

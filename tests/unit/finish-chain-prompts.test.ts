@@ -39,7 +39,7 @@ describe("finish the chain: the rule is in both prompts", () => {
 
   test("main sends the follow-up step to the orchestrator and never relays a mechanical step as an ACTION", () => {
     expect(main).toContain(
-      "put the follow-up step in the brief as part of the task, and never tell the orchestrator to stop at a mechanical step (for example a rebase, or a stale line that blocks the check). Do not relay a mechanical next step to the user as an ACTION.",
+      "put the follow-up step in the brief as part of the task, and never tell the orchestrator to stop at a mechanical step. The brief says that a rebase, and a fix to a stale line that makes the check fail, are in scope. Do not relay a mechanical next step to the user as an ACTION.",
     )
   })
 })
