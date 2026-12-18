@@ -90,6 +90,16 @@ sd_briefs() {
           WHERE session_id = '$1' AND type = 'tool' AND json_extract(data, '\$.name') = 'subagent'
           ORDER BY time_created, message_id, ordinal;"
 }
+# sd_call_targets SESSION: the subagent calls of SESSION in order, one per line:
+# agent<TAB>sessionID the call continues (empty when the call starts a new session)
+sd_call_targets() {
+  sd_check_id "$1"
+  sd_sql "SELECT COALESCE(json_extract(data, '\$.state.input.agent'), '?') || char(9)
+            || COALESCE(json_extract(data, '\$.state.input.sessionID'), '')
+          FROM session_part
+          WHERE session_id = '$1' AND type = 'tool' AND json_extract(data, '\$.name') = 'subagent'
+          ORDER BY time_created, message_id, ordinal;"
+}
 # sd_edit_tools SESSION: the edit, write and patch tools the session used (sorted, one line, may be empty)
 sd_edit_tools() {
   sd_tool_calls "$1" | awk '$1 ~ /^(edit|write|patch|apply_patch)$/ { print $1 }' | sort -u | tr '\n' ' '
