@@ -104,6 +104,8 @@ The text after `WATCHDOG:` gives the agent name of the stuck session. One stuck 
 
 `swarm-status` and `swarm-abort` are optional commands in `bin/`. `install.sh` copies them to `~/.local/bin`. Without them, the prompts skip these checks.
 
+Both commands stay inside the session tree of the caller. `swarm-status` shows only the main session of the caller with its orchestrator and workers. `swarm-abort` refuses a session outside that tree. The prompts also say: never use `--all`, and never mention, act on or wait for a session outside the tree. A person at a plain terminal sees all sessions.
+
 ## What goes up
 
 A child sends only its last reply text to its parent (`packages/core/src/session/execution/subagent-report.ts:66,72`). Tool calls, logs and earlier turns do not go up. This is the base of the quiet middle level. The prompts control what the orchestrator writes as its last text. The plugins prevent the orchestrator from writing that text too early.

@@ -162,7 +162,9 @@ How the installer treats a file that is already in the bin dir:
 
 `--dry-run` shows the plan and a diff of each file that would change. `--uninstall` removes the commands that are still unchanged and keeps edited ones and all backups. If you change a file in `bin/`, run `lib/bin-hashes.sh > lib/bin-known-hashes.json` before you commit, so that the older version stays recognised (`tests/installer/bin.sh` checks this).
 
-If the commands are not installed, the prompts skip these checks. `swarm-abort` is destructive: it stops a session and all of its subagents. See [bin/README.md](bin/README.md).
+If the commands are not installed, the prompts skip these checks. `swarm-abort` is destructive: it stops a session and all of its subagents.
+
+The commands stay inside the session tree of the caller. When an agent runs `swarm-status`, it sees only its own main session, with the orchestrator and the workers. It does not see other sessions, and it gets no hint that they exist. `swarm-abort` refuses a session outside that tree (one error line, exit status 1, no override). The prompts tell the agents: never use `--all`, and never mention, act on or wait for a session outside the tree. From a plain terminal (no `$OPENCODE_SESSION_ID`), the commands see all sessions. `swarm-status --all` also shows all sessions to a person. See [bin/README.md](bin/README.md).
 
 ### Drift check (`--check`)
 
@@ -457,7 +459,7 @@ A division is one task, kept as a logical group inside the one orchestrator of a
 
 `orchestrator-quiet` holds an orchestrator for a maximum of `quiet_max_wait_minutes` (default 45, set in `models.json`). At the timeout, it logs a warning and lets the session go idle. In the message to `main`, the plugin XML-escapes the ACTION text (`&`, `<`, `>`).
 
-`swarm-watchdog` warns only. It never stops a session.
+`swarm-watchdog` warns only. It never stops a session. The board that it writes holds all running sessions, but `swarm-status` shows an agent only the part for its own session tree.
 
 - Every `tick_s` seconds (default 60), it writes the running sessions to a board file. The path is `$SWARM_BOARD_PATH`, else `${XDG_STATE_HOME:-~/.local/state}/swarm/board.json`. The file is private to your user (mode 0600).
 - A subagent can run for more than `stall_min` minutes (default 30) with no `PROGRESS:` line, no `ACTION:` line and no result. Then the plugin sends one `WATCHDOG:` message to the root session and one to the direct parent. After that, it sends a maximum of one more message for each `stall_min` window. The message names the agent of the stuck session. A stuck worker is handled by its orchestrator only. A stuck orchestrator is handled by `main` only. Each message ends with `Warning N of 6.` (the plugin sends at most 6 for one session). The warning id is unique for the life of a session (a counter for each run), so a long-lived orchestrator gets its later warnings. The count of 6 starts again when a `PROGRESS:` or `ACTION:` line arrives. If the event stream of the plugin ends or fails, the plugin subscribes again (wait 1 s, doubling up to 30 s) and the ticks go on.
@@ -534,7 +536,7 @@ This project is tested on OpenCode v2.6.1 (newest checked: v2.6.3). It imports n
 1. Run `./install.sh --check`. It prints a warning when your `opencode --version` is not the tested version. It does not change the exit code.
 2. Start a throwaway install (see [tests/live/README.md](tests/live/README.md)) and run live case 02 (`tests/live/02-action-mid-run.sh`). Case 02 is the canary for the `experimental.idle` hook. If it fails, the hook no longer runs, and ACTION relay while workers run is off. Check the server log for the line `[orchestrator-quiet] ... ACTION relay while workers run is off`: it shows only a host with no session hook.
 3. Run live case 10 (depth) and, if you use the orchestrator lock, case 18.
-4. Run `swarm-status` while a task runs. A warning line about the job endpoint means that `/api/experimental/job` changed.
+4. Run `swarm-status --all` from a plain terminal while a task runs. A warning line about the job endpoint means that `/api/experimental/job` changed.
 
 ## Tests
 
