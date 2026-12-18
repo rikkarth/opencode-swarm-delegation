@@ -39,8 +39,9 @@ class ApiError(Exception):
     pass
 
 
-def api(path, required=True, **params):
-    """GET path through `opencode api`. A failure raises ApiError when required, else warns once."""
+def api(path, required=True, expect=None, **params):
+    """GET path through `opencode api`. A failure raises ApiError when required, else warns once.
+    `expect` is a type that the "data" value must have. A wrong shape is a failure."""
     cmd = ["opencode", "api", "GET", path]
     for k, v in params.items():
         cmd += ["--param", f"{k}={v}"]
@@ -50,9 +51,12 @@ def api(path, required=True, **params):
             reason = " ".join((out.stderr or out.stdout or "").split())[:200] or f"exit {out.returncode}"
             raise ApiError(f"`opencode api GET {path}` failed: {reason}")
         try:
-            return json.loads(out.stdout).get("data")
+            data = json.loads(out.stdout).get("data")
         except (ValueError, AttributeError):
             raise ApiError(f"`opencode api GET {path}` returned no JSON object")
+        if expect is not None and not isinstance(data, expect):
+            raise ApiError(f"`opencode api GET {path}` returned data of an unexpected shape (expected a {expect.__name__})")
+        return data
     except FileNotFoundError:
         raise ApiError("the `opencode` command is not on PATH")
     except subprocess.TimeoutExpired:
@@ -165,7 +169,11 @@ def run(args):
         return
     now = int(time.time() * 1000)
     active = api("/api/session/active") or {}
-    jobs = api("/api/experimental/job", required=False) or []
+    # The job endpoint is experimental. If it fails or has another shape, go on with the session API only.
+    jobs = api("/api/experimental/job", required=False, expect=list) or []
+    if not all(isinstance(j, dict) and isinstance(j.get("id"), str) for j in jobs):
+        warn_once(ApiError("`opencode api GET /api/experimental/job` returned jobs of an unexpected shape (each job needs an object with an id)"))
+        jobs = []
     sessions = {s["id"]: s for s in (api("/api/session", limit=50) or [])}
     board = load_board()
     running = set(active)

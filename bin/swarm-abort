@@ -41,7 +41,18 @@ call() { # method path
 }
 
 if [ -n "$job" ]; then
-  call POST "/api/experimental/job/${job}/cancel"
+  if [ "$dry" = 1 ]; then
+    call POST "/api/experimental/job/${job}/cancel"
+    exit 0
+  fi
+  # The job endpoint is experimental: if it fails, print one line and exit 1.
+  if ! res="$(opencode api POST "/api/experimental/job/${job}/cancel" 2>&1)"; then
+    reason="$(printf '%s' "$res" | tr -s '[:space:]' ' ' | cut -c1-160)"
+    echo "swarm-abort: cannot cancel job ${job}: the experimental job endpoint failed (${reason:-no output}). To stop the session, use: swarm-abort <sessionID>" >&2
+    exit 1
+  fi
+  printf '%s\n' "$res"
+  echo "sent: POST /api/experimental/job/${job}/cancel"
   exit 0
 fi
 
