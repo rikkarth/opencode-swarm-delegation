@@ -299,7 +299,7 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 - `mode` has one of three values:
   - `off`: `main` never answers for you. This is also the mode when the file is missing.
   - `dry-run`: `main` shows the ACTION as usual and adds one line: `I would answer: <answer> (rule <id>)`. `main` sends nothing. The task waits for you.
-  - `auto`: `main` sends the answer to the orchestrator that asked, as for an answer from you. Then `main` tells you in one line: `I answered <subject> for you: <answer>`.
+  - `auto`: `main` sends the answer to the orchestrator, as for an answer from you. Then `main` tells you in one line: `I answered <subject> for you: <answer>`.
 - Each rule has an `id` (letters, digits, `_`, `.` and `-`), a `when` text and an `answer` text. The `note` is optional. `main` compares the ACTION with the `when` text. The model of `main` decides if a rule matches. Code does not.
 - The plugin never uses the `examples` list. It also ignores a rule with `"example": true`. To use an example, copy it to `rules`.
 - If the file is missing, the installer creates it: mode `dry-run`, no active rules, and two example rules. The installer never replaces or removes the file, also not with `--force` or `--uninstall`.
