@@ -3,7 +3,8 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 # shellcheck source=/dev/null
 . ./lib.sh
-# Case 8: a related write task reuses the orchestrator; an unrelated write task starts a new one.
+# Case 8: a related write task reuses the orchestrator; an unrelated write task goes to the same
+# orchestrator too (one orchestrator per main session, the unrelated task is a new division).
 # Every prompt starts with "swarm this:", so the dispatch gate does not apply.
 sd_init 08-followups
 
@@ -27,7 +28,8 @@ sd_assert_match "words.txt says 15" '(^|[^0-9])15([^0-9]|$)' "$(cat "$SD_WORK/wo
 
 sd_run_main "swarm this: Unrelated: create haiku.txt in the current directory with a three-line haiku about rain." -s "$root"
 n3="$(sd_ids_of "$root" orchestrator | grep -c . || true)"
-sd_assert_eq "unrelated task starts a second orchestrator" 2 "$n3"
+sd_assert_eq "unrelated task goes to the same orchestrator: still one orchestrator session" 1 "$n3"
+sd_assert_eq "the orchestrator is still the same session after the unrelated task" "$orch1" "$(sd_ids_of "$root" orchestrator | head -n1)"
 sd_assert_file "haiku.txt written" "$SD_WORK/haiku.txt"
 sd_assert_eq "main used no edit, write or patch tool (it may read)" "" "$(sd_edit_tools "$root")"
 sd_finish
