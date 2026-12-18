@@ -144,14 +144,15 @@ describe("swarm-watchdog stall detection", () => {
     expect(o.root.id).toBe("main")
   })
 
-  test("the bucket moves only every stall_min, and bucket ids are deterministic", () => {
+  test("the bucket moves only every stall_min, and warning ids are deterministic per run and warning number", () => {
     const st = tree()
     expect(findStalls(st, cfg, T0 + 59 * MIN).every((s) => s.bucket === 1)).toBe(true)
     expect(findStalls(st, cfg, T0 + 61 * MIN).every((s) => s.bucket === 2)).toBe(true)
-    expect(stallID("ses_abc123", 2)).toBe("msg_wd_sesabc123_2")
-    expect(stallID("ses_abc123", 2)).toBe(stallID("ses_abc123", 2))
-    expect(stallID("ses_abc123", 2, "root")).toBe("msg_wd_sesabc123_2_root")
-    expect(stallID("ses_abc123", 3)).not.toBe(stallID("ses_abc123", 2))
+    expect(stallID("ses_abc123", 1, 2)).toBe("msg_wd_sesabc123_1_2")
+    expect(stallID("ses_abc123", 1, 2)).toBe(stallID("ses_abc123", 1, 2))
+    expect(stallID("ses_abc123", 1, 2, "root")).toBe("msg_wd_sesabc123_1_2_root")
+    expect(stallID("ses_abc123", 1, 3)).not.toBe(stallID("ses_abc123", 1, 2))
+    expect(stallID("ses_abc123", 2, 1)).not.toBe(stallID("ses_abc123", 1, 1))
   })
 
   test("a PROGRESS line resets the silence clock", () => {
@@ -275,9 +276,9 @@ describe("swarm-watchdog tick", () => {
     // wrk -> orch + main; orch -> main (parent is the root, one message)
     expect(r1.sent).toBe(3)
     expect(sent.map((m) => `${m.sessionID}:${m.id}`).sort()).toEqual([
-      "main:msg_wd_orch_1",
-      "main:msg_wd_wrk_1_root",
-      "orch:msg_wd_wrk_1",
+      "main:msg_wd_orch_1_1",
+      "main:msg_wd_wrk_1_1_root",
+      "orch:msg_wd_wrk_1_1",
     ])
     for (const m of sent) {
       expect(m.delivery).toBe("steer")
@@ -319,6 +320,44 @@ describe("swarm-watchdog tick", () => {
     const st = tree()
     for (let w = 1; w <= 10; w++) await tick(ctx, st, { now: T0 + (30 * w + 1) * MIN, cfgPath: p.cfgPath, board: p.board })
     expect(sent.filter((m) => m.sessionID === "orch")).toHaveLength(6) // wrk -> orch: 6 windows
+  })
+
+  test("each execution of one session gets its own warning ids (one orchestrator session, many runs)", async () => {
+    const p = paths()
+    const { ctx, sent } = fakeCtx() // admits an id once, like core
+    const st = tree()
+    await tick(ctx, st, { now: T0 + 31 * MIN, cfgPath: p.cfgPath, board: p.board })
+    applyEvent(st, ev("session.execution.succeeded", { sessionID: "wrk" }, T0 + 40 * MIN))
+    applyEvent(st, started("wrk", T0 + 50 * MIN)) // the same session runs again
+    const r = await tick(ctx, st, { now: T0 + 81 * MIN, cfgPath: p.cfgPath, board: p.board })
+    const ids = sent.filter((m) => m.sessionID === "orch").map((m) => m.id)
+    expect(ids).toEqual(["msg_wd_wrk_1_1", "msg_wd_wrk_2_1"])
+    expect(new Set(ids).size).toBe(2)
+    expect(sent.filter((m) => m.metadata.watchdogChildID === "wrk" && m.sessionID === "main").map((m) => m.id)).toEqual([
+      "msg_wd_wrk_1_1_root",
+      "msg_wd_wrk_2_1_root",
+    ])
+    expect(r.sent).toBe(3) // wrk -> orch + main, orch (still in its first run, next window) -> main
+    expect(sent.filter((m) => m.metadata.watchdogChildID === "orch").map((m) => m.id)).toEqual(["msg_wd_orch_1_1", "msg_wd_orch_1_2"])
+    expect(st.sessions.get("wrk")!.warnings).toBe(1)
+  })
+
+  test("after MAX_WARNINGS, a PROGRESS signal and a new stall give a new warning, numbered from 1", async () => {
+    const p = paths()
+    const { ctx, sent } = fakeCtx()
+    const st = tree()
+    for (let w = 1; w <= 10; w++) await tick(ctx, st, { now: T0 + (30 * w + 1) * MIN, cfgPath: p.cfgPath, board: p.board })
+    const toOrch = () => sent.filter((m) => m.sessionID === "orch")
+    expect(toOrch()).toHaveLength(6)
+    expect(toOrch().at(-1).text).toContain("Warning 6 of 6.")
+    applyEvent(st, text("wrk", "PROGRESS: division docs: next step", T0 + 310 * MIN))
+    await tick(ctx, st, { now: T0 + 335 * MIN, cfgPath: p.cfgPath, board: p.board }) // silent only 25 min
+    expect(toOrch()).toHaveLength(6)
+    await tick(ctx, st, { now: T0 + 341 * MIN, cfgPath: p.cfgPath, board: p.board })
+    expect(toOrch()).toHaveLength(7)
+    const last = toOrch().at(-1)
+    expect(last.id).toBe("msg_wd_wrk_1_7") // the sequence of the run goes on: a new id
+    expect(last.text).toContain("Warning 1 of 6.")
   })
 
   test("resolves agent and parent lazily through session.get", async () => {

@@ -37,12 +37,17 @@
  * now, plus their ancestors, and (2) sends warnings. A child session (one with a parentID)
  * that is running, with elapsed > stall_min and no signal for more than stall_min, gets one
  * `WATCHDOG:` synthetic message to its root session and one to its direct parent (when that
- * is a different session). The message id is deterministic per child and bucket
- * (bucket = floor(elapsed / stall_min)), so a warning goes out at most once per stall_min
- * window, and core admits an id once, so a reload cannot send the same warning twice. The
+ * is a different session). A warning goes out at most once per stall_min window
+ * (bucket = floor(elapsed / stall_min)). The message id is `msg_wd_<child>_<run>_<seq>`: `run`
+ * counts the executions of the child (one session can run many times, for example an
+ * orchestrator that keeps one session for its whole life), and `seq` counts the warnings of
+ * that execution and never goes back. So every warning of a session has its own id, and core
+ * admits an id once, so a reload with the same state cannot send the same warning twice. The
  * root copy takes the suffix `_root`: the two messages go to different sessions. The plugin
- * stops after MAX_WARNINGS warnings for one execution, so a session whose end event was lost
- * does not warn for ever. The main session (no parentID) and idle sessions never get a warning.
+ * stops after MAX_WARNINGS warnings since the later of the execution start and the last
+ * PROGRESS:/ACTION: signal, so a session whose end event was lost does not warn for ever, and a
+ * new signal (for example from a new division) starts the count again. The main session (no
+ * parentID) and idle sessions never get a warning.
  *
  * Config, read on every tick: $OPENCODE_CONFIG_DIR/swarm-delegation/watchdog.json
  * (default ~/.config/opencode/swarm-delegation/watchdog.json), created with the defaults when
@@ -111,7 +116,9 @@ export type Sess = {
   toolCount: number
   lastText: string
   warned: number // highest bucket already warned in this execution
-  warnings: number
+  warnings: number // warnings since the later of the execution start and the last signal
+  run: number // executions seen for this session; part of the warning id
+  seq: number // warnings sent in this execution; never goes back within it; part of the warning id
 }
 export type State = {
   sessions: Map<string, Sess>
@@ -210,6 +217,8 @@ const blank = (id: string, now: number): Sess => ({
   lastText: "",
   warned: 0,
   warnings: 0,
+  run: 0,
+  seq: 0,
 })
 
 const get = (st: State, id: string, now: number): Sess => {
@@ -224,6 +233,8 @@ const startRun = (s: Sess, now: number) => {
   s.toolCount = 0
   s.warned = 0
   s.warnings = 0
+  s.run++
+  s.seq = 0
 }
 
 /** Fold one event into the state. Never throws on odd payloads. */
@@ -282,7 +293,10 @@ export function applyEvent(st: State, event: any, fallbackNow = Date.now()): voi
       const text = typeof d.text === "string" ? d.text : ""
       if (text) {
         s.lastText = clip(redact(oneLine(text)).slice(-120), 120)
-        if (hasSignal(text)) s.lastSignalAt = now
+        if (hasSignal(text)) {
+          s.lastSignalAt = now
+          s.warnings = 0 // a new signal starts the MAX_WARNINGS count again
+        }
       }
       break
     }
@@ -385,9 +399,12 @@ export const escapeXml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "
 
 const idPart = (id: string) => id.replace(/[^A-Za-z0-9]/g, "")
 
-/** Deterministic message id for one child and bucket. `target` "root" is the copy for a root that is not the parent. */
-export const stallID = (childID: string, bucket: number, target: "parent" | "root" = "parent") =>
-  `msg_wd_${idPart(childID)}_${bucket}${target === "root" ? "_root" : ""}`
+/**
+ * Message id for one warning: child, execution number and warning number of that execution. Unique for
+ * the life of a session. `target` "root" is the copy for a root that is not the parent.
+ */
+export const stallID = (childID: string, run: number, seq: number, target: "parent" | "root" = "parent") =>
+  `msg_wd_${idPart(childID)}_${run}_${seq}${target === "root" ? "_root" : ""}`
 
 export const stallText = (x: Stall, includeSnippets = true): string => {
   const c = x.child
@@ -396,7 +413,7 @@ export const stallText = (x: Stall, includeSnippets = true): string => {
   const body =
     `WATCHDOG: ${c.agent ?? "agent"} ${c.id} running ${x.elapsedMin} min, no PROGRESS/ACTION/result for ${x.silentMin} min, ` +
     `idle ${x.idleMin} min, last tool ${tool}. Run swarm-status ${c.id}. ` +
-    // `warnings` counts the messages already sent for this session; this one is the next.
+    // `warnings` counts the messages already sent since the run start or the last signal; this one is the next.
     `Warning ${Math.min(c.warnings + 1, MAX_WARNINGS)} of ${MAX_WARNINGS}.`
   return `<background-result kind="subagent" sessionID="${escapeXml(c.id)}" state="running" description="Watchdog">\n${escapeXml(body)}\n</background-result>`
 }
@@ -450,6 +467,8 @@ export function reconcile(st: State, items: any[], now: number): void {
       sess.toolCount = 0
       sess.warned = 0
       sess.warnings = 0
+      sess.run++ // a run start, like startRun: a new id range
+      sess.seq = 0
     } else if (!running && sess.executing && idle >= sess.startedAt) {
       sess.executing = false
     }
@@ -513,8 +532,10 @@ export async function tick(
   let sent = 0
   for (const x of findStalls(st, cfg, now)) {
     const text = stallText(x, cfg.include_snippets)
-    const targets = [{ to: x.parent, id: stallID(x.child.id, x.bucket) }]
-    if (x.root.id !== x.parent.id) targets.push({ to: x.root, id: stallID(x.child.id, x.bucket, "root") })
+    // The next warning number of this execution. It moves only when a warning went out, so a retry keeps the id.
+    const seq = x.child.seq + 1
+    const targets = [{ to: x.parent, id: stallID(x.child.id, x.child.run, seq) }]
+    if (x.root.id !== x.parent.id) targets.push({ to: x.root, id: stallID(x.child.id, x.child.run, seq, "root") })
     const results = await Promise.all(
       targets.map(async (t) => {
         const ok = await withTimeout(
@@ -539,6 +560,7 @@ export async function tick(
     if (results.some(Boolean)) {
       x.child.warned = x.bucket
       x.child.warnings++
+      x.child.seq = seq
     }
   }
   return { enabled: true, sent, cfg, board }
