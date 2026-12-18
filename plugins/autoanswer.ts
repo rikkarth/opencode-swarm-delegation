@@ -11,6 +11,12 @@
  * Optional rule field `must_match`: a case-insensitive regular expression (1-200 characters). The plugin
  * refuses an auto-answer when the ACTION does not match it (reason "must_match"). A value that does not
  * compile makes the plugin ignore the rule.
+ * Caps: top-level `max_per_session` (an integer 1-50, default 5; another value gives a problem line and the
+ * default): after that many sent auto-answers to one asking session, the plugin refuses ("cap reached").
+ * Rule fields: `max_uses` (an integer of 1 or more; the sent records of the rule in the log, then "max_uses"),
+ * `expires` (YYYY-MM-DD or an ISO timestamp; after it, or if it is not correct, the plugin ignores the rule),
+ * `scope` (a list of absolute directory paths; the directory of the session of `main` must be one of them or
+ * under one of them, else "scope"; if the plugin cannot read the directory, "scope unknown").
  * A missing file, invalid JSON, a wrong top-level type or an unknown mode all mean "off". A rule with
  * `"example": true`, and everything under "examples", is ignored. A rule that is not complete is ignored.
  * A rule whose `when` or `answer` text matches a hard-stop category (HARD_STOP) is ignored. The plugin
@@ -59,17 +65,19 @@
  * generation number on globalThis, so an old loop stops at its next step if dispose did not run.
  *
  * Log: $OPENCODE_CONFIG_DIR/swarm-delegation/autoanswer.log.jsonl (0600), one JSON object per line:
- *   { "ts", "mode", "rule", "action", "answer", "sent", "key", "reason"?, "open"? }
+ *   { "ts", "mode", "rule", "action", "answer", "sent", "key", "reason"?, "open"?, "sess" }
  * `action` is null when the plugin cannot tell which ACTION a dry-run line is for; then `open` is the
  * number of open ACTIONs. `action` and `answer` are on one line, with obvious secrets masked (redact() of swarm-watchdog), and
  * cut to 300 characters. `key` is a hash of the asking session and the ACTION: it lets the plugin find
- * an ACTION that already has an auto-answer. No session id is in the log.
+ * an ACTION that already has an auto-answer. `sess` is the first 12 hex characters of the sha256 of the
+ * asking session id ("" when it is not known): the plugin counts the sent records of a session with it.
+ * No session id is in the log.
  */
 
 import { createHash } from "node:crypto"
 import { appendFileSync, chmodSync, mkdirSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { actionLines, unescapeXml } from "./orchestrator-quiet"
 import { redact } from "./swarm-watchdog"
 
@@ -78,8 +86,8 @@ const AGENT = "main"
 
 export const MODES = ["off", "dry-run", "auto"] as const
 export type Mode = (typeof MODES)[number]
-export type Rule = { id: string; when: string; answer: string; note?: string; must_match?: string }
-export type Config = { mode: Mode; rules: Rule[]; problems: string[] }
+export type Rule = { id: string; when: string; answer: string; note?: string; must_match?: string; max_uses?: number; expires?: string; scope?: string[] }
+export type Config = { mode: Mode; rules: Rule[]; problems: string[]; max_per_session?: number }
 
 export const MAX_RULES = 50
 export const MAX_TEXT = 500
@@ -264,8 +272,13 @@ export const MAX_MUST_MATCH = 200
  * The optional fields of a rule. Returns the fields to keep, or the problem text when a field is not
  * correct (then the plugin ignores the rule).
  * - `must_match`: a regular expression, case-insensitive, 1-200 characters. The ACTION must also match it.
+ * - `max_uses`: an integer of 1 or more. The maximum number of sent auto-answers of the rule (from the log).
+ * - `expires`: an ISO date (YYYY-MM-DD) or an ISO timestamp. After it, the plugin ignores the rule. A date
+ *   without a time is valid to the end of that day (UTC).
+ * - `scope`: a list of absolute directory paths. The rule applies only when the directory of the session of
+ *   `main` is one of them, or is under one of them.
  */
-export function ruleExtras(r: any): Partial<Rule> | string {
+export function ruleExtras(r: any, now = new Date()): Partial<Rule> | string {
   const out: Partial<Rule> = {}
   if (r.must_match !== undefined) {
     if (!nonEmpty(r.must_match) || r.must_match.length > MAX_MUST_MATCH) return `"must_match" must be text of 1-${MAX_MUST_MATCH} characters.`
@@ -276,14 +289,65 @@ export function ruleExtras(r: any): Partial<Rule> | string {
     }
     out.must_match = r.must_match
   }
+  if (r.max_uses !== undefined) {
+    if (!Number.isInteger(r.max_uses) || r.max_uses < 1) return `"max_uses" must be an integer of 1 or more.`
+    out.max_uses = r.max_uses
+  }
+  if (r.expires !== undefined) {
+    const end = expiryTime(r.expires)
+    if (end === undefined) return `"expires" must be an ISO date (YYYY-MM-DD) or an ISO timestamp.`
+    if (now.getTime() > end) return `the rule expired ("expires" is ${r.expires}).`
+    out.expires = r.expires
+  }
+  if (r.scope !== undefined) {
+    const ok = Array.isArray(r.scope) && r.scope.length > 0 && r.scope.every((d: unknown) => nonEmpty(d) && isAbsolute(d))
+    if (!ok) return `"scope" must be a list of absolute directory paths that is not empty.`
+    out.scope = r.scope.map((d: string) => resolve(d))
+  }
   return out
+}
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?$/
+
+/** The last valid moment (ms) of an `expires` value, or undefined when the value is not a correct ISO date or timestamp. */
+export function expiryTime(v: unknown): number | undefined {
+  if (typeof v !== "string") return undefined
+  const m = ISO_DATE.exec(v) ?? ISO_TIME.exec(v)
+  if (!m) return undefined
+  // The day must exist: Date accepts 2026-02-30 and moves it to March.
+  const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]))
+  if (day.getUTCFullYear() !== +m[1] || day.getUTCMonth() !== +m[2] - 1 || day.getUTCDate() !== +m[3]) return undefined
+  const t = ISO_DATE.test(v) ? day.getTime() + 86_400_000 - 1 : Date.parse(v)
+  return Number.isNaN(t) ? undefined : t
+}
+
+export const DEFAULT_MAX_PER_SESSION = 5
+export const MAX_PER_SESSION_LIMIT = 50
+
+/** The top-level `max_per_session`: the value, or the problem text (then the default applies). */
+export function maxPerSession(v: unknown): number | undefined | string {
+  if (v === undefined) return undefined
+  if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > MAX_PER_SESSION_LIMIT) {
+    return `"max_per_session" must be an integer from 1 to ${MAX_PER_SESSION_LIMIT}. The plugin uses the default, ${DEFAULT_MAX_PER_SESSION}.`
+  }
+  return v as number
+}
+
+/** True when `dir` is one of the `scope` directories or under one of them (on a path boundary). */
+export function inScope(dir: string, scope: string[]): boolean {
+  const d = resolve(dir)
+  return scope.some((s) => {
+    const p = resolve(s)
+    return d === p || d.startsWith(p.endsWith(sep) ? p : p + sep)
+  })
 }
 
 /** True when the rule has no `must_match`, or when the ACTION matches it (case-insensitive). */
 export const mustMatch = (rule: Rule, action: string): boolean => !rule.must_match || new RegExp(rule.must_match, "i").test(action)
 
 /** Parse the file text. `undefined` means that the file is missing. Never throws. */
-export function parseConfig(text: string | undefined, source = "autoanswer.json"): Config {
+export function parseConfig(text: string | undefined, source = "autoanswer.json", now = new Date()): Config {
   if (text === undefined) return OFF()
   let raw: any
   try {
@@ -297,6 +361,8 @@ export function parseConfig(text: string | undefined, source = "autoanswer.json"
   if (raw.mode !== undefined && !MODES.includes(raw.mode)) {
     problems.push(`${source}: "mode" must be "off", "dry-run" or "auto". Auto-answer is off.`)
   }
+  const cap = maxPerSession(raw.max_per_session)
+  if (typeof cap === "string") problems.push(`${source}: ${cap}`)
   const list = raw.rules === undefined ? [] : raw.rules
   if (!Array.isArray(list)) return { mode: "off", rules: [], problems: [...problems, `${source}: "rules" must be a list. Auto-answer is off.`] }
   const rules: Rule[] = []
@@ -313,12 +379,12 @@ export function parseConfig(text: string | undefined, source = "autoanswer.json"
     const stop = hardStop(`${r.when}\n${r.answer}`)
     if (stop) return problems.push(`${label}: the rule is about "${stop}", a hard-stop category. The plugin never auto-answers it, and ignores the rule.`)
     if (rules.length >= MAX_RULES) return problems.push(`${label}: more than ${MAX_RULES} rules. The plugin ignores it.`)
-    const extra = ruleExtras(r)
+    const extra = ruleExtras(r, now)
     if (typeof extra === "string") return problems.push(`${label}: ${extra} The plugin ignores it.`)
     ids.add(r.id)
     rules.push({ id: r.id, when: flat(r.when), answer: flat(r.answer), ...(typeof r.note === "string" ? { note: r.note } : {}), ...extra })
   })
-  return { mode, rules, problems }
+  return { mode, rules, problems, ...(typeof cap === "number" ? { max_per_session: cap } : {}) }
 }
 
 // One warning per problem for each version of the file. On globalThis, so a reload does not warn again.
@@ -439,10 +505,11 @@ export type LogRecord = {
   key: string
   reason?: string
   open?: number
+  sess?: string
 }
 
 export function logRecord(
-  o: { mode: Mode; rule: string; action: string | null; answer: string; sent: boolean; key?: string; reason?: string; open?: number },
+  o: { mode: Mode; rule: string; action: string | null; answer: string; sent: boolean; key?: string; reason?: string; open?: number; sess?: string },
   now = new Date(),
 ): LogRecord {
   return {
@@ -455,6 +522,7 @@ export function logRecord(
     key: o.key ?? "",
     ...(o.reason ? { reason: o.reason } : {}),
     ...(o.open !== undefined ? { open: o.open } : {}),
+    ...(o.sess !== undefined ? { sess: o.sess } : {}),
   }
 }
 
@@ -481,6 +549,35 @@ export function sentKeys(path = logPath()): Set<string> {
     try {
       const r = JSON.parse(l)
       if (r?.sent === true && typeof r?.key === "string" && r.key) out.add(r.key)
+    } catch {
+      // A broken line is not a sent record.
+    }
+  }
+  return out
+}
+
+/**
+ * Hash of the asking session for the log field `sess`: the first 12 hex characters of its sha256.
+ * The log never has the session id itself. An unknown session gives "".
+ */
+export const sessHash = (childID: string | undefined): string =>
+  typeof childID === "string" && childID ? createHash("sha256").update(childID).digest("hex").slice(0, 12) : ""
+
+/** The number of sent records in the log for the asking session (`sess`) and for the rule (`rule`). */
+export function sentCounts(sess: string, rule: string, path = logPath()): { sess: number; rule: number } {
+  const out = { sess: 0, rule: 0 }
+  let text = ""
+  try {
+    text = readFileSync(path, "utf8")
+  } catch {
+    return out
+  }
+  for (const l of text.split("\n")) {
+    try {
+      const r = JSON.parse(l)
+      if (r?.sent !== true) continue
+      if (sess && r.sess === sess) out.sess++
+      if (r.rule === rule) out.rule++
     } catch {
       // A broken line is not a sent record.
     }
@@ -546,6 +643,22 @@ export function openActions(messages: any[], childID: string | undefined, log = 
   return out
 }
 
+/**
+ * The directory of a session, from the session info (`location.directory` in V2, `directory` in V1).
+ * Undefined when the plugin cannot read it, or when it is not an absolute path.
+ */
+export async function sessionDir(ctx: any, sessionID: string): Promise<string | undefined> {
+  let info: any
+  try {
+    const s = await ctx.session.get({ sessionID })
+    info = s?.data ?? s
+  } catch {
+    return undefined
+  }
+  const d = info?.location?.directory ?? info?.directory
+  return typeof d === "string" && isAbsolute(d) ? resolve(d) : undefined
+}
+
 // ---- hooks ------------------------------------------------------------------------------------
 
 const agentOf = (e: any): string | undefined => (typeof e?.agent === "string" ? e.agent : typeof e?.agent?.id === "string" ? e.agent.id : undefined)
@@ -597,7 +710,7 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   const found = hasTarget ? newestAction(messages, target) : undefined
   const action = found?.action ?? ""
   const key = found ? actionKey(found.childID, found.action) : ""
-  const base = { mode: cfg.mode, rule: marker.rule, action, answer: marker.answer, key }
+  const base = { mode: cfg.mode, rule: marker.rule, action, answer: marker.answer, key, sess: sessHash(hasTarget ? target : undefined) }
   // `reason` goes to the log, `why` to the error message (default: the reason).
   const refuse = (reason: string, why = reason): never => {
     appendLog(logRecord({ ...base, sent: false, reason }), paths.log)
@@ -623,6 +736,16 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   if (open.length > 1) refuse("There is more than one open ACTION from that session.")
   if (open.length === 0 || open[0].key !== key) refuse("There is no open ACTION from that session.")
   if (!mustMatch(rule!, action)) refuseAs("must_match", `The ACTION does not match the "must_match" text of rule "${rule!.id}".`)
+  if (rule!.scope) {
+    // Fail closed: if the plugin cannot read the directory of main, the rule does not apply.
+    const dir = await sessionDir(ctx, e.sessionID)
+    if (!dir) refuseAs("scope unknown", `The plugin cannot read the directory of this session, so rule "${rule!.id}" (with "scope") does not apply.`)
+    if (!inScope(dir!, rule!.scope)) refuseAs("scope", `The directory of this session is not in the "scope" of rule "${rule!.id}".`)
+  }
+  const used = sentCounts(base.sess, rule!.id, paths.log)
+  if (rule!.max_uses !== undefined && used.rule >= rule!.max_uses) refuseAs("max_uses", `Rule "${rule!.id}" has its maximum number of auto-answers (${rule!.max_uses}).`)
+  const cap = cfg.max_per_session ?? DEFAULT_MAX_PER_SESSION
+  if (used.sess >= cap) refuseAs("cap reached", `The session that asked has the maximum number of auto-answers (${cap}).`)
   appendLog(logRecord({ ...base, answer: rule!.answer, sent: true }), paths.log)
 }
 
@@ -655,7 +778,7 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
     open.length > 1 ? "more than one open ACTION" : open.length === 0 ? "no open ACTION" : "the newest ACTION already has an auto-answer"
   for (const l of lines) {
     if (!found) {
-      appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: null, answer: l.answer, sent: false, key: "", reason: unknown, open: open.length }), paths.log)
+      appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: null, answer: l.answer, sent: false, key: "", reason: unknown, open: open.length, sess: "" }), paths.log)
       continue
     }
     const stop = hardStop(found.action)
@@ -667,7 +790,7 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
         : !mustMatch(rule, found.action)
           ? "must_match"
           : undefined
-    appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: found.action, answer: l.answer, sent: false, key: found.key, reason }), paths.log)
+    appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: found.action, answer: l.answer, sent: false, key: found.key, reason, sess: sessHash(found.childID) }), paths.log)
   }
   return lines.length
 }
