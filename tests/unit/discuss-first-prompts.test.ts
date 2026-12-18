@@ -177,8 +177,9 @@ describe("discuss first: critical older rules", () => {
 // The live-gate fixes add 31 words to main ("dispatch: never do that work yourself") and 27 words
 // to the orchestrator (a task that must first find what to change).
 // The one-orchestrator change adds 122 words to main and 168 words to the orchestrator.
+// The abort rule (the orchestrator continues each open division) adds 25 more words to main: 147 in total.
 // The caps below add exactly that difference to the discuss-first caps.
-const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122
+const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25
 const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27 + 168
 
 describe("prompt size", () => {

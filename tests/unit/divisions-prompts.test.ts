@@ -46,6 +46,12 @@ describe("one orchestrator and divisions: main", () => {
     expect(main).toContain("If more than one division is open, name the task by its short name, in plain words.")
   })
 
+  test("after an abort, the follow-up names each open division", () => {
+    expect(main).toContain(
+      "An abort of the orchestrator stops all of its divisions. Your follow-up then names each division that was open, so that the orchestrator continues each one.",
+    )
+  })
+
   test("main has none of the old several-orchestrators phrases", () => {
     for (const s of [
       "its own orchestrator",
