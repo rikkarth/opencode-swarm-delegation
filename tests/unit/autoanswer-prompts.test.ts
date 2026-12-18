@@ -29,7 +29,7 @@ describe("AUTO-ANSWER rules in the prompts", () => {
 
   test("the two new lines are in the text-only list, and their formats parse in the plugin", () => {
     expect(main).toContain('  - (h) in auto-answer mode "dry-run": ONE line "I would answer: <answer> (rule <id>)"')
-    expect(main).toContain('  - (i) in auto-answer mode "auto": ONE line "I answered <subject> for you: <answer>"')
+    expect(main).toContain('  - (i) in auto-answer mode "auto": ONE line "I answered <subject> for you: <answer> (rule <id>)"')
     expect(main).toContain("The only exceptions are the AUTO-ANSWER lines (h) and (i).")
     expect(wouldAnswers("I would answer: Use format B. (rule format-b)")).toEqual([{ rule: "format-b", answer: "Use format B." }])
     expect(main).toContain(`The prompt is exactly "${AUTO_PREFIX} rule <id>: <answer>"`)

@@ -269,6 +269,7 @@ describe("what main gets", () => {
   test("auto: the part names the one orchestrator", () => {
     const text = settingsBlock({ mode: "auto", rules: [RULE], problems: [] })!
     expect(text).toContain("call the subagent tool with the sessionID of the orchestrator. The prompt")
+    expect(text).toContain('Then write ONE line: "I answered <the subject in 2-6 words> for you: <answer> (rule <id>)".')
     expect(text).not.toContain("that asked")
   })
 

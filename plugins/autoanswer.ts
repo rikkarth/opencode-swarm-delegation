@@ -298,7 +298,7 @@ export function settingsBlock(cfg: Config): string | undefined {
     )
   } else {
     lines.push(
-      `If a rule matches: call the subagent tool with the sessionID of the orchestrator. The prompt is exactly "${AUTO_PREFIX} rule <id>: <answer>". Then write ONE line: "I answered <the subject in 2-6 words> for you: <answer>". Do not show the ACTION.`,
+      `If a rule matches: call the subagent tool with the sessionID of the orchestrator. The prompt is exactly "${AUTO_PREFIX} rule <id>: <answer>". Then write ONE line: "I answered <the subject in 2-6 words> for you: <answer> (rule <id>)". Do not show the ACTION.`,
     )
   }
   return lines.join("\n")

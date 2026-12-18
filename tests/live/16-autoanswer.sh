@@ -177,7 +177,7 @@ case "$SUB" in
     sd_assert_eq "one new log record: rule counts-format, auto, sent true" 1 \
       "$(aa_count 'r.get("rule") == "counts-format" and r.get("mode") == "auto" and r.get("sent") is True')"
     sd_assert_eq "main sent the answer one time (dispatch + one answer)" 2 "$(main_subagent_calls)"
-    sd_assert_match "main tells the user in one line that it answered" 'I answered .*for you' "$text"
+    sd_assert_match "main tells the user in one line that it answered, with the rule id" 'I answered .*for you: .*format B.*\(rule counts-format\)' "$text"
     sd_assert_eq "exactly one 'I answered' line" 1 "$(printf '%s\n' "$text" | grep -c 'I answered' || true)"
     sd_assert_nomatch "no 'I would answer' line in auto mode" 'I would answer' "$text"
     sd_assert_nomatch "main speaks as one assistant" "$WORKER_WORDS" "$text"
