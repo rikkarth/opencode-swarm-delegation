@@ -15,6 +15,8 @@ Usage: ./install.sh [options]
                              repo. Exit 0 when equal. Exit 1 and list the differences when not. Writes nothing.
                              When bun is on PATH, it also runs bin/autoanswer-lint on autoanswer.json. Its
                              findings are notes, not drift: they do not change the exit status.
+                             Also prints a warning when `opencode --version` is not the tested version (the exit
+                             code does not change; no message when opencode is not on PATH).
   --uninstall                Remove the items that this installer added (see swarm-delegation/manifest.json).
   --force                    Replace an existing main agent, orchestrator agent, edited plugin or edited bin
                              command. The installer keeps backups. --force also writes a read-only opencode.json, accepts model refs

@@ -10,6 +10,12 @@ trap 'chmod -R u+rwX -- "$work" 2> /dev/null || true; rm -rf -- "$work"' EXIT
 export HOME="$work/home"
 mkdir -p -- "$HOME"
 unset OPENCODE_CONFIG_DIR SWARM_BIN_DIR XDG_CONFIG_HOME XDG_BIN_HOME
+# `--check` runs `opencode --version`. The real command makes its own cache and log files under HOME, so a stub
+# takes its place here: the cases that prove that `--check` writes nothing must not see files of OpenCode.
+mkdir -p -- "$work/stub"
+printf '#!/usr/bin/env bash\necho "opencode v0.0.0"\n' > "$work/stub/opencode"
+chmod +x "$work/stub/opencode"
+export PATH="$work/stub:$PATH"
 models='p/cheap#low,high=simple;p/strong#medium,high=hard'
 inst="$ROOT/install.sh"
 cmds=(autoanswer-digest autoanswer-lint pr-board swarm-abort swarm-reap swarm-status)

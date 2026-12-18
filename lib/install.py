@@ -28,6 +28,12 @@ import subprocess
 import sys
 import tempfile
 
+# The OpenCode version that this repo is tested on, and the newest one that we checked. The one place for
+# both. `--check` compares the installed version with TESTED_OPENCODE. The README says the same
+# ("tested on OpenCode vX (newest checked: vY)"): tests/installer/opencode-version.sh checks that.
+TESTED_OPENCODE = "2.6.1"
+NEWEST_CHECKED_OPENCODE = "2.6.3"
+
 PLUGINS = ["autoanswer.ts", "model-allowlist.ts", "orchestrator-quiet.ts", "subagent-cascade.ts", "swarm-watchdog.ts"]
 OWNED_AGENTS = ["main", "orchestrator"]
 # The helper commands in bin/. They go to a bin dir (default ~/.local/bin), not into the config dir,
@@ -1569,6 +1575,16 @@ def autoanswer_lint_notes(src, cfg):
     return [f"auto-answer lint: {line}" for line in lines] or [f"auto-answer lint: exit status {out.returncode}"]
 
 
+def installed_opencode_version():
+    """The version that `opencode --version` prints, or None: no opencode on PATH, no answer, no version."""
+    try:
+        out = subprocess.run(["opencode", "--version"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"\d+\.\d+\.\d+\S*", out.stdout if out.returncode == 0 else "")
+    return m.group(0) if m else None
+
+
 def cmd_check(args):
     """Read-only drift check. Returns 0 when everything installed equals this repo, 1 when not.
     Compares: the plugins, the bin commands, the main and orchestrator agents in opencode.json
@@ -1686,6 +1702,12 @@ def cmd_check(args):
 
     for n in notes:
         say(f"Note: {n}")
+    have = installed_opencode_version()
+    if have is not None and have != TESTED_OPENCODE:
+        say(
+            f"Warning: OpenCode v{have} is installed. This repo is tested on OpenCode v{TESTED_OPENCODE} "
+            f"(newest checked: v{NEWEST_CHECKED_OPENCODE}). See the README, section \"After an OpenCode upgrade\"."
+        )
     if drift:
         say(f"\nDRIFT: {len(drift)} difference(s) between the installed items and this repo:")
         for d in drift:
