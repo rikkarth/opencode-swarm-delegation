@@ -12,11 +12,11 @@ You talk to one agent. It sends the work to workers in parallel. The noise stays
 
 Status: v0.1.x, experimental. This project uses `experimental.subagent_depth`. It also uses prompts, and the model does not always obey them (see [Known limits](#known-limits)).
 
-This project is an agent system for [OpenCode](https://opencode.ai) with three levels: main, orchestrator and workers. You talk to `main`. `main` sends each task to one `orchestrator`. The orchestrator divides the units of the task between worker subagents. The noise stays in the middle level.
+This project is an agent system for [OpenCode](https://opencode.ai) with three levels: main, orchestrator and workers. You talk to `main`. `main` sends all work to one `orchestrator`, for the whole session. The orchestrator keeps each task as a division and divides the units of each task between worker subagents. The noise stays in the middle level.
 
-Terms: a request is what you ask in one message. A task is one goal. A unit is one part of a task (a file, a repo or a topic). One request can have several tasks, and one task can have several units.
+Terms: a request is what you ask in one message. A task is one goal. A unit is one part of a task (a file, a repo or a topic). One request can have several tasks, and one task can have several units. A division is a task that the orchestrator keeps as its own group.
 
-We tested it on OpenCode v2.4.5 (the V2 config format: top-level `agents`, `permissions` arrays). This project is not related to the OpenCode team.
+We tested it on OpenCode v2.6.1 (newest checked: v2.6.3; the V2 config format: top-level `agents`, `permissions` arrays). This project is not related to the OpenCode team.
 
 ## Cost and risk
 
