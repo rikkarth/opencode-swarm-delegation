@@ -8,7 +8,7 @@ This suite has 22 end-to-end cases. They drive a real OpenCode with the swarm-de
 
 ## Requirements
 
-- OpenCode v2.4.5 (we did not test other versions).
+- OpenCode: tested on OpenCode v2.6.1 (newest checked: v2.6.3). We did not test other versions.
 - `bash`, `python3`, `sqlite3` and `curl` on `PATH`.
 - Case 14 only: `gh` and `git` on `PATH`. `gh` must be logged in and have network access.
 - A swarm-delegation install in the config dir of the tests: `opencode.json` with `main` and `orchestrator`, the four plugins, and `swarm-delegation/models.json`. The scripts read the allowlist from `<config dir>/swarm-delegation/models.json`.

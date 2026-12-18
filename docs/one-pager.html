@@ -129,7 +129,7 @@
 <header>
   <div>
     <h1>opencode-swarm-delegation</h1>
-    <div class="sub">OpenCode v2.4.5 · v0.1.x, experimental · uses several times the tokens of a normal session</div>
+    <div class="sub">Tested on OpenCode v2.6.1 · v0.1.x, experimental · uses several times the tokens of a normal session</div>
   </div>
   <div class="legend">
     <span><svg width="46" height="10"><defs><marker id="lg1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#0B7F75"/></marker><marker id="lg2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0,0L7,3.5L0,7z" fill="#B85C00"/></marker></defs><line x1="2" y1="5" x2="40" y2="5" stroke="#0B7F75" stroke-width="2.5" marker-end="url(#lg1)"/></svg>down: task, context, follow-ups</span>
@@ -465,13 +465,13 @@
 <div class="rowD">
   <!-- 8. CITATIONS -->
   <section class="panel">
-    <h2>Source citations <small>OpenCode v2.4.5. Paths are under packages/core/src/, unless a different path is shown</small></h2>
+    <h2>Source citations <small>OpenCode v2.4.5, except the depth rows (v2.6.1). Paths are under packages/core/src/, unless a different path is shown</small></h2>
     <div class="cites">
-      <span>session/subagent-depth.ts:14</span><span>limit = subagent_depth ?? 1</span>
+      <span>session/subagent-depth.ts:13</span><span>limit = subagent_depth ?? 2 (default 2 since v2.6.0)</span>
       <span>session/execution/subagent-report.ts:66,72</span><span>report = child's last text</span>
       <span>tool/plugin/subagent.ts:37</span><span>model input "providerID/modelID#variant"</span>
       <span>session/subagent-completion.ts:10,66</span><span>no-text string, deliver to parent and wake</span>
-      <span>tool/plugin/subagent.ts:96</span><span>depth limit error</span>
+      <span>tool/plugin/subagent.ts:101-109</span><span>depth limit error</span>
       <span>session/runner/llm.ts:200</span><span>experimental.idle hook</span>
       <span>tool/plugin/subagent.ts:142</span><span>model = override, else agent, else parent</span>
       <span>packages/plugin/src/effect/tool.ts:57</span><span>only execute.before can reject a call</span>

@@ -1,4 +1,4 @@
-# bin/ (tested on OpenCode 2.4.5)
+# bin/ (tested on OpenCode v2.6.1, newest checked: v2.6.3)
 
 Optional helper commands for long-running work. Most of them only read. `swarm-abort` and `swarm-reap --kill --yes` stop things.
 

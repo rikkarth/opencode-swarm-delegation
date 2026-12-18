@@ -59,7 +59,7 @@ flowchart LR
 
 ## Requirements
 
-- OpenCode v2.4.5. Other versions possibly work, but we did not test them.
+- OpenCode: tested on OpenCode v2.6.1 (newest checked: v2.6.3). Other versions possibly work, but we did not test them. See [Stability](#stability).
 - `bash` and `python3` for `install.sh`. The installer uses only the standard library. It does not need `jq`.
 - `bun` to run the unit tests (`bun test`). There are no dependencies to install.
 - Access to the models that you put in the allowlist.
@@ -169,7 +169,7 @@ opencode service restart                           # normal config dir: restart 
 OPENCODE_CONFIG_DIR=/path/to/dir opencode          # a separate config dir
 ```
 
-### OPENCODE_CONFIG_DIR (verified on v2.4.5)
+### OPENCODE_CONFIG_DIR (checked on v2.6.1)
 
 `OPENCODE_CONFIG_DIR` replaces the global config dir (`packages/util/src/global.ts`: `config: process.env.OPENCODE_CONFIG_DIR ?? Path.config`). When you set it, OpenCode reads the `opencode.json` and `plugins/` of that dir. OpenCode does **not** read `~/.config/opencode`. Project `.opencode/` dirs, `~/.claude` and `~/.agents` still apply.
 
@@ -414,9 +414,9 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 
 ## How it works
 
-The source references are to OpenCode v2.4.5 (`packages/...`). The line numbers can change by a few lines.
+The source references are to OpenCode v2.4.5 (`packages/...`), except the depth line, which is for v2.6.1. The line numbers can change by a few lines.
 
-- **Depth.** `core/src/session/subagent-depth.ts:14` sets the limit to `subagent_depth ?? 1`. With 2, workers cannot start more subagents. OpenCode hides the subagent tool from them.
+- **Depth.** `core/src/session/subagent-depth.ts:13` sets the limit to `subagent_depth ?? 2`. The default is 2 since v2.6.0 (it was 1 before). The limit applies when a call runs: a worker that calls the subagent tool gets the failure "Subagent depth limit reached" (`core/src/tool/plugin/subagent.ts:101-109`).
 - **Model for each call.** `core/src/tool/plugin/subagent.ts` accepts a `model` input as `providerID/modelID#variant`. The order of precedence is at `:142`: first the override of the call, then the model of the target agent, then the model of the parent.
 - **Permissions match agents, not models.** The last rule that matches the agent id applies (`core/src/permission/policy.ts:93-101`, `matchLast`). A permission can say "orchestrator can start `general`". A permission cannot say "only this model". Thus, a plugin must check the model.
 - **Allowlist hook.** Only `execute.before` can reject a tool call (`plugin/src/effect/tool.ts:57`). `model-allowlist` uses this hook on the subagent tool. Its error lists the allowed refs, so the orchestrator can try again.
@@ -484,9 +484,9 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 - **Worker rules and the watchdog are prompts.** The orchestrator prompt tells each worker to keep a time budget, to write `PROGRESS:` lines, to wrap waits in `timeout` and to never use `pgrep -f` or `pkill -f` to wait. The `main` prompt tells `main` to run `swarm-status`, `pr-board` and `swarm-abort`. It also tells `main` to act on a `WATCHDOG:` line only when the stuck session is an orchestrator. If a worker is stuck, its orchestrator acts and `main` writes nothing. Nothing enforces these rules. A model can ignore them.
 - **Orchestrator lock limits** (only if `models.json` has `orchestrator_pairs`). `experimental.model.resolve` is an experimental hook. The plugin registers it when it starts, so a restart is needed after you add the first pairs. The lock does not cover the `title` and `generate` requests of an orchestrator session (no tools, not the agent loop). It does not cover `main`: its model is your choice. It cannot move a session on another provider to the provider of the default pair: such a session fails instead. A session that runs now keeps its model until its next request; a new install needs a new session.
 - **The orchestrator context grows.** The orchestrator session lives as long as the main session, so its context grows with each division. OpenCode compacts it when it is full.
-- **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change.
+- **Experimental flag.** `subagent_depth` is an experimental key. Its function or name can change. Its default is 2 since v2.6.0. The installer still writes it, so that the tree does not depend on the default.
 - **Codemode `agent()` and `llm()` skip the worker allowlist.** The worker check runs only on the subagent tool. (The optional orchestrator lock covers `agent()` through `experimental.model.resolve`.) This is important only if the codemode agents flag is on. A permission rule cannot restrict them without a full deny of `execute`, and the orchestrator needs `execute` to read back results.
-- **Why a worker cannot start a subagent.** Two things stop it: the permissions of the built-in agents, and the depth limit.
+- **Why a worker cannot start a subagent.** The depth limit stops it. Since v2.6.0 the built-in `general` agent may start subagents, so the permissions of the built-in agents are not the reason. With depth 2, the call of a worker fails with "Subagent depth limit reached".
 - **Automations deny subagents** (`core/src/automation.ts` gives an unattended `subagent` deny). Thus, unattended automation runs cannot use this setup.
 - **An interrupt of an idle `main` does not get to the workers.** Interrupt the orchestrator, or stop `opencode run`.
 - **Browser tools** come from an attached desktop app. Subagents get these tools only while the app is attached. Headless `opencode run` does not have them.
@@ -496,11 +496,35 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 - **Uninstall keeps the backups.** The `*.bak-swarm-delegation-*` files stay next to `opencode.json`. You must delete them yourself.
 - **The one-pager is an HTML file that you download.** GitHub shows its source, not the page. Download `docs/one-pager.html` and open it in a browser.
 - **The prompt menu can become old.** An edit to `models.json` changes the allowlist immediately. The menu in the orchestrator prompt changes only when you run the installer again.
-- **OpenCode internals can change.** The source references in this file are for v2.4.5.
+- **OpenCode internals can change.** The source references in this file are for v2.4.5, except the depth ones (v2.6.1). See [Stability](#stability).
 - **Auto-answer: the match is a model decision.** The model of `main` decides if a rule matches an ACTION. Code checks only the mode, the rule id, the answer text, the hard-stop patterns, the compound guard, the rule limits (`must_match`, `scope`, `max_uses`, `max_per_session`) and one answer for each ACTION. A rule with a broad `when` text can match a question that you did not mean. Start in dry-run and read the log.
 - **Auto-answer: the dry-run log needs the exact line.** The plugin logs a dry-run decision only when `main` writes `I would answer: <answer> (rule <id>)`. If `main` writes the line in a different form, the log has no record for it. The log also has no record for a line with no ACTION report before it, or for a rule that is not active.
 - **Auto-answer: `sent` is written before the call runs.** The plugin writes `"sent": true` when it lets the call through. If the call fails after that, the record still says `true`.
 - **Auto-answer: the answer call is visible as tool input.** The prompt of the call is `AUTO-ANSWER rule <id>: <answer>`. A tool view in the TUI can show it.
+
+## Stability
+
+This project is tested on OpenCode v2.6.1 (newest checked: v2.6.3). It imports nothing from OpenCode: the plugins use the `ctx` object that the host gives them. Thus, a change in OpenCode shows at run time, not at build time. This table lists the OpenCode surfaces that this project uses.
+
+| Surface | Status | Upgrade risk | Canary test |
+|---|---|---|---|
+| Plugin: default export `{ id, setup(ctx) }`, load from `plugins/`, `session.context/get/interrupt/synthetic`, `session.hook("context")`, `tool.hook("execute.before")`, `event.subscribe` | stable and documented | Low. Each plugin checks for a missing hook and writes a warning | Live cases 06 and 16; `./install.sh --check` |
+| Throw in `execute.before` refuses a tool call | not documented but used by OpenCode's own code | Low. If it changes, a refused call runs | Live case 06 |
+| Session hook `experimental.idle` (`orchestrator-quiet`) | experimental | High. OpenCode does not check hook names: a removed or renamed hook gives no error. The orchestrator then goes idle while workers run, and `main` gets progress-only text. The plugin warns only if the host has no session hook at all | Live case 02 |
+| `ctx.session.wait` (`orchestrator-quiet`, `subagent-cascade`) | experimental | Medium. A missing method stops the hold and the cascade wait | Live cases 02 and 09 |
+| Session hook `experimental.model.resolve` (orchestrator lock) | experimental | Medium. The lock falls back to the check at call time | Live case 18 |
+| `experimental.subagent_depth` | experimental | Medium. The default is already 2, so a removed key keeps depth 2 | Live case 10; `./install.sh --check` |
+| Wake-up text `<background-result kind="subagent" ...>` and the metadata `childID` | not documented but used by OpenCode's own code | Medium. ACTION relay and the dedupe of `orchestrator-quiet` can find no match | Live cases 01, 02 and 15 |
+| `OPENCODE_CONFIG_DIR`, `--format json` event shapes, the SQLite tables of the live test helpers | not documented but used by OpenCode's own code | Medium for the first two, high for the tables (live tests only: the plugins and `bin/` do not read the database) | Any live case: it fails if the helpers find no root session or no tool calls |
+| HTTP `/api/session/*` (`swarm-status`, `swarm-abort`) | experimental | Medium. The session list of `swarm-status` can be empty | `swarm-status` while a task runs; live case 09 |
+| HTTP `/api/experimental/job` (`swarm-status`, `swarm-abort --job`) | experimental | High. `swarm-status` prints one warning and shows sessions only; `swarm-abort --job` prints one error and exits 1 | `tests/installer/bin-api.sh`; `swarm-status` (look for the warning line) |
+
+### After an OpenCode upgrade
+
+1. Run `./install.sh --check`. It prints a warning when your `opencode --version` is not the tested version. It does not change the exit code.
+2. Start a throwaway install (see [tests/live/README.md](tests/live/README.md)) and run live case 02 (`tests/live/02-action-mid-run.sh`). Case 02 is the canary for the `experimental.idle` hook. If it fails, the hook no longer runs, and ACTION relay while workers run is off. Check the server log for the line `[orchestrator-quiet] ... ACTION relay while workers run is off`: it shows only a host with no session hook.
+3. Run live case 10 (depth) and, if you use the orchestrator lock, case 18.
+4. Run `swarm-status` while a task runs. A warning line about the job endpoint means that `/api/experimental/job` changed.
 
 ## Tests
 

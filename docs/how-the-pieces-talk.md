@@ -1,6 +1,6 @@
 # How the pieces talk
 
-This page tells who sends which message to whom, and where each plugin acts. The source references are to OpenCode v2.4.5.
+This page tells who sends which message to whom, and where each plugin acts. The source references are to OpenCode v2.4.5. The project is tested on OpenCode v2.6.1 (newest checked: v2.6.3). See the README, section "Stability".
 
 ```mermaid
 sequenceDiagram
