@@ -35,9 +35,9 @@ sequenceDiagram
     O-->>M: report with an ACTION
     A-->>M: settings added to the report (request only)
     M->>A: AUTO-ANSWER rule id: answer
-    A->>A: check mode, rule, answer, hard stop, one answer per ACTION, then log
+    A->>A: check mode, rule, answer, hard stop, compound, one answer per ACTION, rule limits, then log
     A->>O: the call goes through, same sessionID
-    M-->>U: I answered ... for you: ...
+    M-->>U: I answered ... for you: ... (rule id)
 ```
 
 ## Steps
@@ -71,9 +71,9 @@ sequenceDiagram
    **Progress by division.** While work runs, the orchestrator writes `PROGRESS: division <name>: ...`. These lines stay quiet like all progress lines: they do not wake `main`.
 
    **What the plugin fixes mean here.** `swarm-watchdog` gives each stall warning an id that is unique for the life of a session. The orchestrator lives as long as the main session, so it still gets its later warnings. The cap of 6 warnings starts again when a `PROGRESS:` or `ACTION:` line arrives. `autoanswer` answers only when exactly one ACTION of the orchestrator is open. With two open ACTIONs (from two divisions), or a stale one, it refuses, and `main` shows the ACTIONs to you. In dry-run, it logs no ACTION for a line while more than one ACTION is open. The hard-stop list does not change.
-6. **Auto-answer.** This step is optional. The file `swarm-delegation/autoanswer.json` sets the mode (`off`, `dry-run` or `auto`) and the rules that you wrote. A missing file means `off`. In each request of `main`, the `autoanswer` plugin adds the mode and the active rules to each report that has an `ACTION:` line. This text is not in the transcript. The model of `main` decides if a rule matches the ACTION. It never answers an ACTION that is about a hard-stop item (production or deploys, deleting or overwriting data, merges or pushes to main, spending money, sending email or messages, credentials, keys or secrets, permission grants, anything irreversible, anything about a person outside the team).
-   - In `dry-run`, `main` relays the ACTION as usual and adds one line: `I would answer: <answer> (rule <id>)`. It sends nothing. The plugin reads that line and writes a log record with `"sent": false`.
-   - In `auto`, `main` calls the subagent tool with the sessionID of the orchestrator. The prompt is `AUTO-ANSWER rule <id>: <answer>`. The plugin checks the call before it runs, and refuses it if a check fails. If the call goes through, the plugin writes a log record with `"sent": true`. `main` then writes one line: `I answered <subject> for you: <answer>`. The orchestrator uses the answer as an answer from you.
+6. **Auto-answer.** This step is optional. The file `swarm-delegation/autoanswer.json` sets the mode (`off`, `dry-run` or `auto`) and the rules that you wrote. A missing file means `off`. In each request of `main`, the `autoanswer` plugin adds the mode and the active rules to each report that has an `ACTION:` line. This text is not in the transcript. The model of `main` decides if a rule matches the ACTION. It never answers an ACTION that is about a hard-stop item (production or deploys, deleting or overwriting data, merges or pushes to main, spending money, sending email or messages, credentials, keys or secrets, permission grants, anything irreversible, anything about a person outside the team, infrastructure changes). The plugin also checks the ten items in code, with English and Portuguese patterns.
+   - In `dry-run`, `main` relays the ACTION as usual and adds one line: `I would answer: <answer> (rule <id>)`. It sends nothing. The plugin reads that line and writes a log record with `"sent": false`, but only if a report with an `ACTION:` line comes before it and the rule is active.
+   - In `auto`, `main` calls the subagent tool with the sessionID of the orchestrator. The prompt is `AUTO-ANSWER rule <id>: <answer>`. The plugin checks the call before it runs, and refuses it if a check fails. If the call goes through, the plugin writes a log record with `"sent": true`. `main` then writes one line: `I answered <subject> for you: <answer> (rule <id>)`. The orchestrator uses the answer as an answer from you.
    - The log is `swarm-delegation/autoanswer.log.jsonl`. It contains no session ID.
 7. **Follow-ups.** `main` keeps the `sessionID` of the orchestrator. It sends every dispatch, follow-up and ACTION answer to the same session. The orchestrator does the same with the `sessionID` of each worker. A follow-up goes into the division of its task. An unrelated request goes to the same orchestrator, as a new division. `main` starts a new orchestrator only if the old session does not exist or cannot continue. Then it tells the new orchestrator the open divisions and uses it from then on.
 8. **Interrupt.** In core, when you stop the orchestrator, only that session stops. `subagent-cascade` listens for `session.execution.interrupted` with the reason `user`. Then it does these steps:
@@ -87,7 +87,7 @@ sequenceDiagram
 
 | Plugin | Hook | When it fires | Effect |
 |---|---|---|---|
-| `autoanswer` | session `context`, tool `execute.before`, event `session.text.ended` | Before each request of `main`; before each subagent call of `main`; after each text of `main` | Adds the auto-answer settings to each ACTION report in the request. Refuses an `AUTO-ANSWER` call that fails a check, and logs each call. Logs each `I would answer` line. Ignores rules that match a hard-stop item. |
+| `autoanswer` | session `context`, tool `execute.before`, event `session.text.ended` | Before each request of `main`; before each subagent call of `main`; after each text of `main` | Adds the auto-answer settings to each ACTION report in the request. Refuses an `AUTO-ANSWER` call that fails a check (hard stop, compound ACTION, more than one open ACTION, rule limits), and logs each call. Logs an `I would answer` line that follows an ACTION report and names an active rule. Ignores rules that match a hard-stop item. |
 | `model-allowlist` | tool `execute.before` | Before each subagent tool call | Throws an error if the model or effort is not allowed, or if a required model is missing. Fails closed: a model that is not a string, a missing agent id, or a host without the hook API does not let a call through. The error lists the allowed refs. |
 | `orchestrator-quiet` | session `experimental.idle` | When an orchestrator session is about to go idle | Waits while its workers run. Sends new ACTION lines to `main` as a synthetic message, with the text XML-escaped. |
 | `subagent-cascade` | event `session.execution.interrupted` | When a user interrupt stops a session | Interrupts all descendants, recursively. |

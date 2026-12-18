@@ -139,7 +139,7 @@ Safety:
 
 ### Helper commands
 
-The `bin/` dir has five commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap` and `autoanswer-lint`. The prompts of `main` and the orchestrator use the first four to check on long-running work. `autoanswer-lint` (needs `bun`) checks your auto-answer settings. The installer copies them to the bin dir (`--bin-dir`, `$SWARM_BIN_DIR`, else `~/.local/bin`, only with the default config dir) with mode 0755, and an update of the repo followed by `./install.sh` keeps them current.
+The `bin/` dir has six commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`, `autoanswer-lint` and `autoanswer-digest`. The prompts of `main` and the orchestrator use the first four to check on long-running work. `autoanswer-lint` (needs `bun`) checks your auto-answer settings. `autoanswer-digest` (needs `python3`) shows a summary of the auto-answer log. The installer copies them to the bin dir (`--bin-dir`, `$SWARM_BIN_DIR`, else `~/.local/bin`, only with the default config dir) with mode 0755, and an update of the repo followed by `./install.sh` keeps them current.
 
 How the installer treats a file that is already in the bin dir:
 
@@ -160,7 +160,7 @@ If the commands are not installed, the prompts skip these checks. `swarm-abort` 
 ./install.sh --check            # exit 0: equal. exit 1: lists what differs. exit 2: it could not check
 ```
 
-`--check` writes nothing. It compares what is installed with this repo: the five plugins, the four `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `experimental.subagent_depth`, a manifest that still tracks an installer-set `default_agent` (drift: run `./install.sh` again; the value of `default_agent` is never compared), the orchestrator lock (only when `models.json` has `orchestrator_pairs`: `agents.orchestrator.model` must be one of the pairs), `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
+`--check` writes nothing. It compares what is installed with this repo: the five plugins, the six `bin/` commands (missing, different or not executable), the `main` and orchestrator agents in `opencode.json` (rendered as an install would render them: with `models.json`, the model that each installed agent has, and `overlay.json`), `experimental.subagent_depth`, a manifest that still tracks an installer-set `default_agent` (drift: run `./install.sh` again; the value of `default_agent` is never compared), the orchestrator lock (only when `models.json` has `orchestrator_pairs`: `agents.orchestrator.model` must be one of the pairs), `models.json` (valid, no placeholder refs) and `watchdog.json` (present and valid JSON; your own values are a note, not drift). If `bun` is on the `PATH`, it also runs `bin/autoanswer-lint` on your `autoanswer.json`. Its findings are notes, not drift, because the file holds your settings. Use it after `git pull`, or in a cron job. With a custom config dir and no `--bin-dir`, it skips the `bin/` commands and says so.
 
 ## Use
 
@@ -289,9 +289,14 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
       "id": "docs-stale-lines",
       "when": "The orchestrator asks whether to also update stale lines in docs that it already changed in this task.",
       "answer": "Yes, fix them in the same change.",
-      "note": "Optional. A note for you."
+      "note": "Optional. A note for you.",
+      "must_match": "stale lines",
+      "max_uses": 20,
+      "expires": "2027-06-30",
+      "scope": ["/home/me/repos/docs-site"]
     }
   ],
+  "max_per_session": 5,
   "examples": []
 }
 ```
@@ -299,8 +304,15 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 - `mode` has one of three values:
   - `off`: `main` never answers for you. This is also the mode when the file is missing.
   - `dry-run`: `main` shows the ACTION as usual and adds one line: `I would answer: <answer> (rule <id>)`. `main` sends nothing. The task waits for you.
-  - `auto`: `main` sends the answer to the orchestrator, as for an answer from you. Then `main` tells you in one line: `I answered <subject> for you: <answer>`.
+  - `auto`: `main` sends the answer to the orchestrator, as for an answer from you. Then `main` tells you in one line: `I answered <subject> for you: <answer> (rule <id>)`.
 - Each rule has an `id` (letters, digits, `_`, `.` and `-`), a `when` text and an `answer` text. The `note` is optional. `main` compares the ACTION with the `when` text. The model of `main` decides if a rule matches. Code does not.
+- Optional rule fields. The plugin enforces them in code:
+  - `must_match`: a regular expression, case-insensitive, with a maximum of 200 characters. The ACTION must also match it, else the plugin refuses the answer.
+  - `max_uses`: an integer of 1 or more. The maximum number of sent answers of the rule, counted in the log.
+  - `expires`: a date (`YYYY-MM-DD`) or an ISO timestamp. After it, the plugin ignores the rule.
+  - `scope`: a list of absolute directory paths. The rule applies only when the directory of the main session is one of them, or under one of them. If the plugin cannot read the directory, the rule does not apply (fail closed).
+- Optional top-level field `max_per_session`: an integer from 1 to 50, default 5. The maximum number of sent answers for one asking session. The plugin counts them in the log, by a hash of the session. The log never contains the session ID. A wrong value gives a warning, and the default applies.
+- A rule with a wrong field value is ignored, with a warning in the server log.
 - The plugin never uses the `examples` list. It also ignores a rule with `"example": true`. To use an example, copy it to `rules`.
 - If the file is missing, the installer creates it: mode `dry-run`, no active rules, and two example rules. The installer never replaces or removes the file, also not with `--force` or `--uninstall`.
 - The installer stops with an error and writes nothing if the file is not valid JSON, has an unknown `mode`, or has `rules` that is not a list.
@@ -309,10 +321,12 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 `main` answers for you only if ALL of these conditions are true:
 
 1. Exactly one ACTION of the orchestrator is open, and it is not stale. With two open ACTIONs (for example from two divisions), or a stale one, the plugin refuses and `main` shows the ACTIONs to you. In dry-run, the plugin logs no ACTION line while more than one ACTION is open.
-2. A rule that you wrote matches the ACTION.
-3. The ACTION has one clear answer.
-4. The question is unambiguous.
-5. The answer is reversible and has a low impact.
+2. The ACTION asks only one thing. The plugin refuses a compound ACTION: one with 2 or more `?`, with more than one `ACTION:` line in the report, or with the words "and also", "as well as" or "and then". Each `?` counts, also a `?` in a URL.
+3. A rule that you wrote matches the ACTION.
+4. The ACTION has one clear answer.
+5. The question is unambiguous.
+6. The answer is reversible and has a low impact.
+7. The limits of the rule are not reached (`must_match`, `scope`, `max_uses`, `max_per_session`).
 
 **Hard stop.** `main` never answers for you about these items, whatever a rule says:
 
@@ -325,8 +339,9 @@ The settings are in `<config dir>/swarm-delegation/autoanswer.json`:
 - permission grants
 - anything irreversible
 - anything about a person outside the team
+- infrastructure changes (migrations, schema changes, service restarts, DNS, firewall, history rewrites)
 
-The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enforces it in code, with a list of phrase patterns for each item:
+The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enforces it in code, with a list of phrase patterns for each item, in English and in Portuguese:
 
 - The plugin ignores a rule whose `when` text or `answer` text matches a hard-stop item. It writes a warning to the server log. The installer shows the same warning.
 - In mode `auto`, the plugin checks each answer call of `main` before the call runs. It refuses the call in these cases:
@@ -334,15 +349,21 @@ The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enfo
   - The rule is not active.
   - The answer is not the `answer` text of the rule.
   - The ACTION or the answer matches a hard-stop item.
-  - The ACTION already has an answer.
+  - The ACTION asks more than one thing (reason `compound`).
+  - The ACTION already has an answer, or it is not the one open ACTION of that session.
+  - The ACTION does not match `must_match` (reason `must_match`).
+  - The plugin cannot read the directory of the session (reason `scope unknown`), or the directory is not in `scope` (reason `scope`).
+  - The rule has `max_uses` sent answers (reason `max_uses`).
+  - The asking session has `max_per_session` sent answers (reason `cap reached`).
 
-  After a refusal, `main` shows the ACTION to you.
+  The plugin does the checks in this order and logs the reason of the first one that fails. After a refusal, `main` shows the ACTION to you.
 - A pattern matches a word in its context, not the word alone. Examples:
   - "delete" always matches. "remove" matches only with a data object, for example "remove the old branches". "Remove the trailing spaces" does not match.
   - "send" matches only with a person, a team or a channel, for example "send it to the team". "Send the result back as a table" does not match.
   - "release" matches only as an action, for example "cut a release". "The release-notes heading style" does not match.
   - "client" matches as a person. "The client library" does not match.
 - A false match only means that you get the question.
+- Some patterns block more than necessary. They do this on purpose, because the list fails closed: "migration" and "migrate", "produção" alone, "token", "eliminar" and "apagar" alone, and "rewrite the history section".
 
 **How `main` gets the settings.** An ACTION reaches `main` in a report from the orchestrator. The plugin adds the settings to each report that has an `ACTION:` line: the mode, the active rules and the steps to follow. The plugin adds them only to the request to the model. This text is not in the transcript, and you do not see it. In mode `off`, the plugin adds nothing.
 
@@ -354,15 +375,20 @@ The hard-stop list is in the prompt of `main`. The `autoanswer` plugin also enfo
 
 - `action` is one line, with a maximum of 300 characters. The plugin masks obvious secrets first, with the same masking as the watchdog.
 - `sent` is `true` only for an answer that the plugin let through in mode `auto`. A refused call has `"sent": false` and a `reason`.
-- In dry-run, the plugin writes a record when `main` writes its `I would answer: <answer> (rule <id>)` line.
+- In dry-run, the plugin writes a record when `main` writes its `I would answer: <answer> (rule <id>)` line. It writes the record only if a report with an `ACTION:` line comes before the line, and `<id>` is an active rule. Other text with the same words (for example an explanation of auto-answer) gets no record. A record can have the reason `compound` or `must_match`: then `main` would have answered, but the plugin would refuse.
+- `sess` is a hash of the asking session. The plugin uses it to count `max_per_session`.
 - `key` is a hash of the ACTION and the session that asked. The log contains no session ID.
 - `--uninstall` keeps the log and tells you.
+
+**Check the settings.** The plugin writes a warning to the server log for each rule that it ignores, and for each rule that is too broad (a `when` text with fewer than 8 words or a generic word such as "anything", or an `answer` that is only "yes", "ok" or "go ahead"). A rule with a warning stays active. `autoanswer-lint [path]` shows the same problems and warnings (exit 0: none). `./install.sh --check` shows them as notes.
+
+**Read the log.** `autoanswer-digest [--hours N] [<log path>]` prints a summary of the last 24 hours (or N hours): the counts for each rule, the sent answers, the dry-run lines and the refusals with their reasons. It is read-only.
 
 **Trust ladder.**
 
 1. Keep the mode `dry-run`. Work as usual.
-2. Read the `I would answer` lines and the log. Make sure that each proposed answer is the answer that you gave.
-3. Add rules for the routine questions that you see often. Write each `when` text for one narrow question.
+2. Read the `I would answer` lines and the log (`autoanswer-digest`). Make sure that each proposed answer is the answer that you gave.
+3. Add rules for the routine questions that you see often. Write each `when` text for one narrow question. Use `must_match`, `scope` and `expires` to limit a rule. Run `autoanswer-lint`.
 4. When the log shows only correct answers for your rules, set the mode to `auto`.
 5. Read the log from time to time. To stop auto-answers at once, set the mode to `dry-run` or `off`.
 
@@ -374,16 +400,16 @@ The idea comes from Director by David Ondrej (https://github.com/davidondrej/clo
 |---|---|
 | `config/agents.json` | The fragment that the installer merges into `opencode.json`. Placeholders: `{{MAIN_MODEL}}`, `{{ORCHESTRATOR_MODEL}}` (an empty value removes the `model` key, and the agent then uses your default model), `{{MODEL_MENU}}`, `{{ORCHESTRATOR_RULE}}` (the orchestrator lock rule of the `main` prompt: empty when `models.json` has no `orchestrator_pairs`) |
 | `config/models.example.json` | The allowlist template (the `provider-a` and `provider-b` refs are placeholders) |
-| `plugins/autoanswer.ts` | Gives `main` the auto-answer settings with each ACTION. Checks and logs each auto-answer. Refuses hard-stop items |
+| `plugins/autoanswer.ts` | Gives `main` the auto-answer settings with each ACTION. Checks and logs each auto-answer. Refuses hard-stop items, compound ACTIONs and answers over a rule limit |
 | `plugins/model-allowlist.ts` | Rejects `subagent` calls that use a model or effort that is not in the allowlist. Optional: locks the orchestrator to the pairs in `models.json` |
 | `plugins/orchestrator-quiet.ts` | Holds orchestrator progress while workers run. Sends each new `ACTION:` line to `main` one time |
 | `plugins/subagent-cascade.ts` | When a user interrupts the orchestrator, this plugin also stops its workers |
 | `plugins/swarm-watchdog.ts` | Writes a board of the running sessions. Warns `main` and the parent when a subagent runs for a long time with no sign of progress. It never stops a session |
-| `bin/` | Helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`, `autoanswer-lint`. The installer copies them (see [Helper commands](#helper-commands)) |
+| `bin/` | Helper commands: `swarm-status`, `swarm-abort`, `pr-board`, `swarm-reap`, `autoanswer-lint`, `autoanswer-digest`. The installer copies them (see [Helper commands](#helper-commands)) |
 | `install.sh`, `lib/install.py` | The installer |
 | `lib/bin-known-hashes.json`, `lib/bin-hashes.sh` | The SHA-256 of every older version of the `bin/` commands, and the script that makes the list. The installer uses it to recognise a stale copy |
 | `tests/unit/` | The `bun test` tests for the plugins |
-| `tests/installer/smoke.sh`, `hardening.sh`, `bin.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit, then the `bin/` commands and `--check` |
+| `tests/installer/smoke.sh`, `hardening.sh`, `bin.sh`, `autoanswer-digest.sh` | Installer tests in a temporary dir: first the normal path, then the hardening cases from the audit, then the `bin/` commands and `--check`, then `autoanswer-digest` |
 | `tests/live/` | The live suite: 22 end-to-end cases on a real OpenCode (see [Tests](#tests)) |
 
 ## How it works
@@ -413,7 +439,7 @@ A division is one task, kept as a logical group inside the one orchestrator of a
 
 | Plugin | Hook | Job |
 |---|---|---|
-| `autoanswer.ts` | session `context`, tool `execute.before`, event `session.text.ended` | Add the auto-answer settings to each ACTION report in the request of `main`. Check and log each auto-answer call. It lets an auto-answer through only when exactly one ACTION of the orchestrator is open. Log each dry-run line, but not when more than one ACTION is open. |
+| `autoanswer.ts` | session `context`, tool `execute.before`, event `session.text.ended` | Add the auto-answer settings to each ACTION report in the request of `main`. Check and log each auto-answer call. It lets an auto-answer through only when exactly one ACTION of the orchestrator is open. Log a dry-run line only after an ACTION report and for an active rule. With more than one open ACTION, the record has no ACTION. |
 | `model-allowlist.ts` | tool `execute.before`, session `experimental.model.resolve` | Reject worker calls that use a model or effort that is not allowed. Keep the orchestrator on its pairs (only if `models.json` has `orchestrator_pairs`). |
 | `orchestrator-quiet.ts` | session `experimental.idle` | Hold progress while workers run. Send each new ACTION to `main` one time. |
 | `subagent-cascade.ts` | event `session.execution.interrupted` | On a user interrupt, stop all descendants, recursively. |
@@ -471,8 +497,8 @@ ACTION dedupe continues to work after a plugin reload and after a restart. When 
 - **The one-pager is an HTML file that you download.** GitHub shows its source, not the page. Download `docs/one-pager.html` and open it in a browser.
 - **The prompt menu can become old.** An edit to `models.json` changes the allowlist immediately. The menu in the orchestrator prompt changes only when you run the installer again.
 - **OpenCode internals can change.** The source references in this file are for v2.4.5.
-- **Auto-answer: the match is a model decision.** The model of `main` decides if a rule matches an ACTION. Code checks only the mode, the rule id, the answer text, the hard-stop patterns and one answer for each ACTION. A rule with a broad `when` text can match a question that you did not mean. Start in dry-run and read the log.
-- **Auto-answer: the dry-run log needs the exact line.** The plugin logs a dry-run decision only when `main` writes `I would answer: <answer> (rule <id>)`. If `main` writes the line in a different form, the log has no record for it.
+- **Auto-answer: the match is a model decision.** The model of `main` decides if a rule matches an ACTION. Code checks only the mode, the rule id, the answer text, the hard-stop patterns, the compound guard, the rule limits (`must_match`, `scope`, `max_uses`, `max_per_session`) and one answer for each ACTION. A rule with a broad `when` text can match a question that you did not mean. Start in dry-run and read the log.
+- **Auto-answer: the dry-run log needs the exact line.** The plugin logs a dry-run decision only when `main` writes `I would answer: <answer> (rule <id>)`. If `main` writes the line in a different form, the log has no record for it. The log also has no record for a line with no ACTION report before it, or for a rule that is not active.
 - **Auto-answer: `sent` is written before the call runs.** The plugin writes `"sent": true` when it lets the call through. If the call fails after that, the record still says `true`.
 - **Auto-answer: the answer call is visible as tool input.** The prompt of the call is `AUTO-ANSWER rule <id>: <answer>`. A tool view in the TUI can show it.
 
@@ -483,6 +509,7 @@ bun test tests/unit            # unit tests: allowlist, ACTION dedupe, cascade, 
 bash tests/installer/smoke.sh  # install, idempotence, conflicts, JSONC, uninstall
 bash tests/installer/hardening.sh  # installer audit cases: symlinks, rollback, manifest, flags, overlay, auto-answer
 bash tests/installer/bin.sh    # bin/ install, no-clobber, --force, uninstall, --check (HOME is a temp dir)
+bash tests/installer/autoanswer-digest.sh  # bin/autoanswer-digest on sample logs
 bunx shellcheck install.sh tests/installer/*.sh tests/live/*.sh
 tests/live/run-all.sh          # live cases, real LLM calls (see below); case 20 only with --with-opus-only
 ```
