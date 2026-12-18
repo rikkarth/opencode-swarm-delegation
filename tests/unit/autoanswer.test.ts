@@ -560,13 +560,39 @@ describe("dry-run lines (session.text.ended)", () => {
     expect(existsSync(p.log)).toBe(false)
   })
 
-  test("an unknown rule or a hard-stop ACTION is logged with a reason", async () => {
+  test("a hard-stop ACTION is logged with a reason", async () => {
     const p = files({ mode: "dry-run", rules: [RULE] })
-    await onText(fakeCtx([report("orch", ask)]), ev("main", "I would answer: x (rule nope)"), p)
     await onText(fakeCtx([report("orch", "ACTION: deploy now?")]), ev("main", "I would answer: Use format B. (rule format-b)", 1), p)
     const recs = logLines(p.log)
-    expect(recs[0].reason).toContain('no active rule "nope"')
-    expect(recs[1].reason).toContain("hard-stop")
+    expect(recs).toHaveLength(1)
+    expect(recs[0].reason).toContain("hard-stop")
+  })
+
+  test("explanation text with no ACTION report before it gives no record", async () => {
+    const p = files({ mode: "dry-run", rules: [RULE] })
+    const text = 'In dry-run, I write a line such as "I would answer: Use format B. (rule format-b)" below the ACTION.'
+    expect(await onText(fakeCtx([{ type: "user", content: [{ type: "text", text: "How does dry-run work?" }] }]), ev("main", text), p)).toBe(0)
+    expect(await onText(fakeCtx([report("orch", "PROGRESS: working")]), ev("main", text, 1), p)).toBe(0)
+    expect(existsSync(p.log)).toBe(false)
+  })
+
+  test("a line that names an unknown or inactive rule gives no record", async () => {
+    const inactive = { id: "old-rule", when: "asks which colour to use", answer: "Use blue.", example: true }
+    const p = files({ mode: "dry-run", rules: [RULE, inactive] })
+    const ctx = fakeCtx([report("orch", ask)])
+    expect(await onText(ctx, ev("main", "I would answer: <answer> (rule id)"), p)).toBe(0)
+    expect(await onText(ctx, ev("main", "I would answer: x (rule nope)", 1), p)).toBe(0)
+    expect(await onText(ctx, ev("main", "I would answer: Use blue. (rule old-rule)", 2), p)).toBe(0)
+    expect(existsSync(p.log)).toBe(false)
+  })
+
+  test("a valid line after an ACTION report, for an active rule, gives a record", async () => {
+    const p = files({ mode: "dry-run", rules: [RULE] })
+    const text = "1. Choose the format: A or B.\nI would answer: x (rule nope)\nI would answer: Use format B. (rule format-b)"
+    expect(await onText(fakeCtx([report("orch", ask)]), ev("main", text), p)).toBe(1)
+    const recs = logLines(p.log)
+    expect(recs).toHaveLength(1)
+    expect(recs[0]).toMatchObject({ rule: "format-b", action: ask, sent: false })
   })
 })
 

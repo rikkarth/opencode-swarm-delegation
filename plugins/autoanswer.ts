@@ -42,7 +42,9 @@
  *   ACTION. Only synthetic and user messages count, not the tool calls of `main`.
  *   Fail closed: if the host has no tool hook, nothing can check a call, so mode "auto" works as "dry-run".
  * - event `session.text.ended` (each text of `main`): a line "I would answer: <answer> (rule <id>)" is a
- *   dry-run decision. The plugin logs it with sent false, against the ACTION only if exactly one ACTION is
+ *   dry-run decision only if a report with ACTION lines comes before it in the transcript of `main` and
+ *   <id> is an active rule. Else the plugin ignores the line and writes no record (an explanation of
+ *   auto-answer can contain the same words). The plugin logs it with sent false, against the ACTION only if exactly one ACTION is
  *   open and it is the newest one. Else the record has `action` null, a reason, and `open` (the number of
  *   open ACTIONs). If the event stream ends or fails, the plugin
  *   subscribes again after a wait: 1 s, then 2 s, 4 s and so on, to a maximum of 60 s. The wait goes back
@@ -531,14 +533,16 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
   if (state.texts.has(seen)) return 0
   if ((await sessionAgent(ctx, d.sessionID)) !== AGENT) return 0
   remember(state.texts, seen)
-  const lines = wouldAnswers(text)
-  if (lines.length === 0) return 0
   const cfg = loadConfig(paths.cfg)
+  const messages = await contextOf(ctx, d.sessionID).catch(() => [])
+  const newest = newestAction(messages)
+  // A line is a dry-run decision only if a report with ACTION lines comes before it and it names an
+  // active rule. Else it is other text (for example an explanation of auto-answer): no record.
+  const lines = newest ? wouldAnswers(text).filter((l) => cfg.rules.some((r) => r.id === l.rule)) : []
+  if (lines.length === 0) return 0
   // The same rule as for an auto-answer call: a line belongs to an ACTION only if exactly one ACTION is
   // open and it is the newest one. Else the plugin cannot tell which ACTION it is for: it logs no ACTION.
-  const messages = await contextOf(ctx, d.sessionID).catch(() => [])
   const open = openActions(messages, undefined, paths.log)
-  const newest = newestAction(messages)
   const found = open.length === 1 && newest && open[0].key === actionKey(newest.childID, newest.action) ? open[0] : undefined
   const unknown =
     open.length > 1 ? "more than one open ACTION" : open.length === 0 ? "no open ACTION" : "the newest ACTION already has an auto-answer"
@@ -547,9 +551,8 @@ export async function onText(ctx: any, ev: any, paths = { cfg: configPath(), log
       appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: null, answer: l.answer, sent: false, key: "", reason: unknown, open: open.length }), paths.log)
       continue
     }
-    const rule = cfg.rules.find((r) => r.id === l.rule)
     const stop = hardStop(found.action)
-    const reason = !rule ? `There is no active rule "${l.rule}".` : stop ? `The ACTION is about "${stop}", a hard-stop category.` : undefined
+    const reason = stop ? `The ACTION is about "${stop}", a hard-stop category.` : undefined
     appendLog(logRecord({ mode: cfg.mode, rule: l.rule, action: found.action, answer: l.answer, sent: false, key: found.key, reason }), paths.log)
   }
   return lines.length
