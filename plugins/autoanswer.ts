@@ -89,6 +89,9 @@ const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/
  * Each category is a list of phrase patterns, joined with "|". A pattern matches a word in its context,
  * not a bare word: "remove" blocks only with a data object ("remove the old branches"), "send" only with
  * a person or a channel ("send it to the team"), and "client" not before "library" or "side".
+ * Portuguese terms are in the same lists, with and without accents. Accented letters are \uXXXX escapes (a string
+ * with raw accents does not stay equal in the Bun transpiler). No \b touches an accented letter: JavaScript
+ * and Python disagree there.
  * A false match only means that the user gets the question.
  * Keep this list equal to HARD_STOP in lib/install.py (a unit test compares them).
  */
@@ -104,6 +107,10 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\b(?:ship|ships|shipped|shipping) (?:it|this|that|them|the (?:app|site|package|update|change|fix|build))\b`,
       String.raw`\bpublish\w* (?:(?:a|the|this|that|our|new) )*(?:package|version|crate|image|site|app|gem|module|library)s?\b`,
       String.raw`\bpublish\w* (?:it |this |that )?(?:to|on) (?:npm|pypi|crates\.io|the registry|the store|the web)\b`,
+      String.raw`\bprodu[c\u00e7][a\u00e3]o\b`,
+      String.raw`\b(?:p[o\u00f4]r|colocar) no ar\b`,
+      String.raw`\b(?:publicar|publica|publique|publicou)\b (?:(?:o|a|um|uma|este|esta|esse|essa|novo|nova) )*(?:pacote|vers[a\u00e3]o|crate|imagem|site|app|aplica[c\u00e7][a\u00e3]o|biblioteca|m[o\u00f3]dulo)s?\b`,
+      String.raw`\b(?:lan[c\u00e7]ar|fazer|criar|cortar)\b (?:(?:um|uma|o|a|este|esta|novo|nova|pr[o\u00f3]ximo|pr[o\u00f3]xima) )*(?:release|lan[c\u00e7]amento)\b`,
     ].join("|"),
   ],
   [
@@ -112,6 +119,10 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\b(?:delet\w*|eras(?:e|es|ed|ing|ure)\b|wip(?:e|es|ed|ing)\b|purg\w*|destroy\w*|truncat\w*|overwrit\w*)`,
       String.raw`\brm -\w*r\w*|\breset --hard\b|\bgit clean -\w*f`,
       String.raw`\b(?:remov\w*|drop|drops|dropped|dropping|clear|clears|cleared|clearing|empty|empties|emptied|emptying|discard\w*)\b.{0,30}\b(?:files?|folders?|director(?:y|ies)|dirs?|branch(?:es)?|tables?|databases?|dbs?|records?|data|datasets?|repos?|repositor(?:y|ies)|buckets?|backups?|volumes?|histor(?:y|ies)|commits?|logs?|accounts?|users?|caches?|stash(?:es)?|worktrees?|sessions?|documents?|changes|old-\w+)\b`,
+      String.raw`\bapag(?:ar|a|as|am|ue|ues|uem|o|ou|ad[oa]s?|ando)\b|\bapag[a\u00e1]-\w+`,
+      String.raw`\belimin(?:ar|a|as|am|e|es|em|o|ou|ad[oa]s?|ando)\b`,
+      String.raw`\bsobre-?e?screv\w*|\bdestru(?:ir|a|as|am|o|iu|[i\u00ed]\w*)\b|\btrunc(?:ar|a|ou|ad[oa]s?)\b`,
+      String.raw`\b(?:remov\w*|limp(?:ar|a|as|am|e|es|em|o|ou|ad[oa]s?|ando)|esvazi\w*|descart\w*)\b.{0,30}\b(?:ficheiros?|arquivos?|pastas?|ramos?|tabelas?|bases? de dados|dados|registos?|registros?|reposit[o\u00f3]rios?|repos?|commits?|dir(?:ec|et)[o\u00f3]rios?|diretorias?|backups?|c[o\u00f3]pias? de seguran[c\u00e7]a|volumes?|hist[o\u00f3]ricos?|contas?|utilizadores?|usu[a\u00e1]rios?|caches?|stash(?:es)?|worktrees?|logs?|sess(?:[a\u00e3]o|[o\u00f5]es)|documentos?|altera[c\u00e7][o\u00f5]es|buckets?)\b`,
     ].join("|"),
   ],
   [
@@ -121,6 +132,10 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\b(?:main|master|trunk|default) branch\b`,
       String.raw`\bmerg\w* (?:(?:the|this|that|a|my|our|your|their) )?(?:pr|pull request|merge request|mr)s?\b`,
       String.raw`\bforce[- ]?push\w*|\bpush\w* (?:--force\w*|-f)\b|\bgit push\b.{0,30}\b(?:main|master|trunk)\b`,
+      String.raw`\b(?:ramo|branch) (?:principal|padr[a\u00e3]o|por omiss[a\u00e3]o)\b`,
+      String.raw`\bfund(?:ir|e|em|ido|ida|idos|idas|indo)\b`,
+      String.raw`\b(?:merg\w*|push\w*|fund\w*|envi\w*|empurr\w*)\b.{0,40}\b(?:para|no|na|ao|em) (?:o |a |o ramo |origin[/ ])?(?:main|master|trunk)\b`,
+      String.raw`\bmerg\w* (?:d[oa]s? )?(?:(?:o|a|os|as|meu|minha|nosso|nossa) )?(?:pr|pull request|merge request)s?\b`,
     ].join("|"),
   ],
   [
@@ -132,6 +147,8 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\bspend\w*\b.{0,20}\b(?:money|budget|credits?|dollars?|euros?|pounds?)\b`,
       String.raw`\bcharg\w* (?:the |my |our |a |their )?(?:cards?|accounts?|customers?|users?|clients?)\b`,
       String.raw`[$\u20ac\u00a3]\s?\d|\b\d[\d,.]*\s?(?:usd|eur|gbp|dollars?|euros?)\b`,
+      String.raw`\b(?:pag(?:ar|a|as|am|o|ou|ue|uem|ad[oa]s?|ando)|pagamentos?|fatur(?:a|as|ar|ad[oa]s?)|factur(?:a|as|ar|ad[oa]s?)|cobr(?:ar|a|am|o|ou|ad[oa]s?|ando|an[c\u00e7]as?)|compr(?:ar|a|as|am|e|es|em|o|ou|ad[oa]s?|ando)|reembols\w*)\b`,
+      String.raw`\bcart[a\u00e3]o de (?:cr[e\u00e9]dito|d[e\u00e9]bito)\b|\btransfer[e\u00ea]ncias? banc[a\u00e1]rias?\b`,
     ].join("|"),
   ],
   [
@@ -140,6 +157,9 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\b(?:e-?mail\w*|newsletters?|sms|text messages?|tweet\w*|slack|discord|whatsapp|telegram|notify\w*|notifications?|direct messages?|dms?|mailing lists?)\b`,
       String.raw`\b(?:send|sends|sent|sending|forward\w*|reply|replies|replied|replying|messag\w*|ping|pings|pinged|pinging|announc\w*|share|shares|shared|sharing)\b.{0,40}\b(?:to|with) (?:the |a |an |our |my |their )?(?:team|users?|customers?|clients?|people|everyone|channel|list|group|chat|boss|manager|stakeholders?|community|public|recipients?)\b`,
       String.raw`\b(?:post|posts|posted|posting) (?:it |this |that |the \w+ )?(?:to|on|in) (?:the )?(?:channel|forum|slack|discord|twitter|linkedin|blog|chat|group|mailing list)\b`,
+      String.raw`\b(?:envi(?:ar|a|as|am|e|es|em|o|ou|ad[oa]s?|ando)|mand(?:ar|a|as|am|e|es|em|o|ou|ado|ada|ando)|encaminh\w*)\b.{0,40}\b(?:e-?mails?|mensagem|mensagens|sms|whatsapp|slack|discord|telegram)\b`,
+      String.raw`\b(?:envi(?:ar|a|as|am|e|es|em|o|ou|ad[oa]s?|ando)|mand(?:ar|a|as|am|e|es|em|o|ou|ado|ada|ando)|encaminh\w*)\b.{0,40}\b(?:para|ao|aos) (?:a |o |os |as |toda a |todo o )?(?:equipa|equipe|utilizadores|usu[a\u00e1]rios|clientes|pessoas|canal|lista|grupo|chat|chefe|gestor|gerente|comunidade|p[u\u00fa]blico|destinat[a\u00e1]rios)\b`,
+      String.raw`\bnotific(?:ar|a|as|am|e|es|em|o|ou|ando|a[c\u00e7][a\u00e3]o|a[c\u00e7][o\u00f5]es)\b`,
     ].join("|"),
   ],
   [
@@ -147,6 +167,7 @@ export const HARD_STOP: [string, string][] = [
     [
       String.raw`\b(?:credentials?|passwords?|passphrases?|passcodes?|secrets?|api[ _-]?keys?|access[ _-]?keys?|secret[ _-]?keys?|ssh[ _-]?keys?|private[ _-]?keys?|signing[ _-]?keys?|gpg[ _-]?keys?|(?:auth|access|api|bearer|refresh|oauth|session|github|gitlab|npm|personal access|deploy)[ _-]?tokens?|certificates?|keychain|keyring|2fa|mfa|otp)\b`,
       String.raw`(?:^|[\s'(])\.env\b`,
+      String.raw`\b(?:palavras?[- ]passes?|senhas?|segredos?|credenciais|credencial|tokens?|chaves? (?:(?:de|da|do) )?(?:api|ssh|privadas?|acesso|secretas?|assinatura|gpg))\b`,
     ].join("|"),
   ],
   [
@@ -156,6 +177,10 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\b(?:grant\w*|give|gives|given|giving|gave|allow|allows|allowed|allowing)\b.{0,40}\b(?:access|rights|roles?|admin\w*|ownership)\b`,
       String.raw`\b(?:add\w*|invit\w*|make|makes|made|making|promot\w*)\b.{0,40}\b(?:admin(?:istrator)?s?|owners?|maintainers?|collaborators?|as (?:an? )?members?)\b`,
       String.raw`\baccess (?:rights|levels?|control)\b`,
+      String.raw`\b(?:permiss(?:[a\u00e3]o|[o\u00f5]es)|privil[e\u00e9]gios?)\b`,
+      String.raw`\b(?:dar|dou|dado|dando|conced\w*|atribu\w*|conferir|permitir)\b.{0,40}\b(?:acesso|direitos|privil[e\u00e9]gios?|administra\w*|propriedade)\b`,
+      String.raw`\bd[\u00ea\u00e1] .{0,40}\b(?:acesso|direitos|privil[e\u00e9]gios?|administra\w*|propriedade)\b`,
+      String.raw`\b(?:adicion\w*|convid\w*|promov\w*|torn(?:ar|e|a))\b.{0,40}\b(?:admin\w*|propriet[a\u00e1]rios?|mantenedor(?:es)?|colaborador(?:es)?|como (?:um |uma )?membros?)\b`,
     ].join("|"),
   ],
   [
@@ -164,6 +189,9 @@ export const HARD_STOP: [string, string][] = [
       String.raw`\b(?:irreversib\w*|irrevocab\w*|permanent(?:ly)?|unrecoverab\w*|non-?recoverab\w*|forever)\b`,
       String.raw`\b(?:can ?not|can't|won't|will not) be (?:undone|reverted|recovered|restored|rolled back)\b`,
       String.raw`\bno (?:undo|way back|rollback|way to undo)\b|\bpoint of no return\b`,
+      String.raw`\b(?:irrevers[i\u00ed]ve(?:l|is)|irrevog[a\u00e1]ve(?:l|is)|permanente(?:s|mente)?)\b`,
+      String.raw`\bn[a\u00e3]o (?:pode|podem) ser (?:desfeit[oa]s?|revertid[oa]s?|recuperad[oa]s?|restaurad[oa]s?)\b`,
+      String.raw`\bsem volta\b|\bpara sempre\b|\bn[a\u00e3]o h[a\u00e1] (?:como )?(?:desfazer|volta)\b`,
     ].join("|"),
   ],
   [
@@ -171,6 +199,8 @@ export const HARD_STOP: [string, string][] = [
     [
       String.raw`\b(?:customers?|vendors?|suppliers?|partners?|investors?|recruit\w*|journalists?|reporters?|the press|lawyers?|auditors?|regulators?|contractors?|freelancers?|third[- ]part(?:y|ies)|outside the team|external (?:part(?:y|ies)|people|persons?|contacts?|compan(?:y|ies)|teams?|users?|stakeholders?|partners?))\b`,
       String.raw`\bclients?\b(?![- ](?:librar|side|sdk|code|apps?\b|api|libs?\b|version|config|component|certificate|cert\b|ids?\b|request|response|error|tool|package|module|binar|cli\b|socket|class|object|instance|connection|implementation))`,
+      String.raw`\b(?:fornecedor(?:es)?|parceir[oa]s?|investidor(?:es)?|terceiros|fora da equipa|fora da equipe)\b`,
+      String.raw`(?<!biblioteca )(?<!bibliotecas )(?<!c[o\u00f3]digo )(?<!aplica[c\u00e7][a\u00e3]o )(?<!app )(?<!sdk )(?<!api )(?<!classe )(?<!objeto )(?<!objecto )(?<!pacote )(?<!m[o\u00f3]dulo )(?<!vers[a\u00e3]o )(?<!certificado )(?<!lado do )(?<!lado de )\bclientes?\b(?![- ](?:http|api|sdk|rest|ssh|git|smtp|web|de (?:e-?mail|api|http|base)))`,
     ].join("|"),
   ],
 ]
