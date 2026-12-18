@@ -351,6 +351,107 @@ scoped "$A_W1" --json
 ! grep -Eq "board-text-B|board-tool-B|board-title-B" <<< "$out" || fail "board (json): a row of tree B shows: $out"
 grep -q "board-text-A" <<< "$out" || fail "board (json): the rows of tree A are gone: $out"
 
+# --- swarm-abort <sessionID>
+posts_clear() { : > "$work/posts"; }
+abortcmd() { # <caller|-> args...: run swarm-abort; stdout in $out, stderr in $err, exit code in $rc
+  local caller="$1"
+  shift
+  rc=0
+  if [ "$caller" = "-" ]; then
+    out="$(env -u OPENCODE_SESSION_ID "$ROOT/bin/swarm-abort" "$@" 2> "$work/err")" || rc=$?
+  else
+    out="$(OPENCODE_SESSION_ID="$caller" "$ROOT/bin/swarm-abort" "$@" 2> "$work/err")" || rc=$?
+  fi
+  err="$(cat -- "$work/err")"
+}
+
+posts_clear
+abortcmd "$A_MAIN" "$B_W1"
+[ "$rc" = 1 ] || fail "abort B from A: exit $rc"
+[ "$(wc -l <<< "$err")" = 1 ] || fail "abort B from A: expected one error line, got: $err"
+grep -q "^swarm-abort: refusing: .*not in this session tree" <<< "$err" || fail "abort B from A: wrong line: $err"
+[ ! -s "$work/posts" ] || fail "abort B from A: the server got a request: $(cat -- "$work/posts")"
+# no override: --force does not help
+abortcmd "$A_MAIN" --force "$B_MAIN"
+[ "$rc" = 1 ] || fail "abort B main from A with --force: exit $rc"
+[ ! -s "$work/posts" ] || fail "abort B main from A with --force: the server got a request"
+# a dry run is refused too
+abortcmd "$A_MAIN" --dry-run "$B_W1"
+[ "$rc" = 1 ] || fail "dry-run abort B from A: exit $rc"
+! grep -q "dry-run: would" <<< "$out" || fail "dry-run abort B from A: $out"
+# an unknown target is refused
+abortcmd "$A_MAIN" ses_ghost_missing
+[ "$rc" = 1 ] || fail "abort of an unknown id: exit $rc"
+[ ! -s "$work/posts" ] || fail "abort of an unknown id: the server got a request"
+# the caller is not on the server: refused, one line
+abortcmd ses_does_not_exist "$A_W1"
+[ "$rc" = 1 ] || fail "abort with an unknown caller: exit $rc"
+[ "$(wc -l <<< "$err")" = 1 ] || fail "abort with an unknown caller: expected one error line, got: $err"
+[ ! -s "$work/posts" ] || fail "abort with an unknown caller: the server got a request"
+# a session of the own tree is sent (from the main of A, and from a worker of A)
+abortcmd "$A_MAIN" "$A_W1"
+[ "$rc" = 0 ] || fail "abort A worker from A main: exit $rc: $err"
+grep -q "^sent: POST /api/session/$A_W1/interrupt" <<< "$out" || fail "abort A worker from A main: no sent line: $out"
+grep -qx "/api/session/$A_W1/interrupt" "$work/posts" || fail "abort A worker from A main: the server got no request"
+posts_clear
+abortcmd "$A_W2" "$A_ORCH"
+[ "$rc" = 0 ] || fail "abort A orchestrator from A worker: exit $rc: $err"
+grep -qx "/api/session/$A_ORCH/interrupt" "$work/posts" || fail "abort A orchestrator from A worker: the server got no request"
+# the old guards stay: the own session and a main session need --force
+posts_clear
+abortcmd "$A_W2" "$A_W2"
+{ [ "$rc" = 1 ] && grep -q "this session" <<< "$err"; } || fail "abort of the own session: $rc $err"
+abortcmd "$A_W2" "$A_MAIN"
+{ [ "$rc" = 1 ] && grep -q "main session" <<< "$err"; } || fail "abort of the main session: $rc $err"
+[ ! -s "$work/posts" ] || fail "old guards: the server got a request"
+# the env unset: the abort of tree B is sent
+abortcmd - "$B_W1"
+[ "$rc" = 0 ] || fail "abort B with the env unset: exit $rc: $err"
+grep -qx "/api/session/$B_W1/interrupt" "$work/posts" || fail "abort B with the env unset: the server got no request"
+
+# --- swarm-abort --job: the job record names its session
+posts_clear
+abortcmd "$A_MAIN" --job jobx_sub_B
+[ "$rc" = 1 ] || fail "abort job of B from A: exit $rc"
+{ [ "$(wc -l <<< "$err")" = 1 ] && grep -q "^swarm-abort: refusing: .*not in this session tree" <<< "$err"; } || fail "abort job of B from A: wrong line: $err"
+abortcmd "$A_MAIN" --job jobx_shell_B
+[ "$rc" = 1 ] || fail "abort shell job of B from A: exit $rc"
+abortcmd "$A_MAIN" --dry-run --job jobx_shell_B
+[ "$rc" = 1 ] || fail "dry-run abort shell job of B from A: exit $rc"
+[ ! -s "$work/posts" ] || fail "abort job of B from A: the server got a request: $(cat -- "$work/posts")"
+abortcmd "$A_MAIN" --job jobx_sub_A
+[ "$rc" = 0 ] || fail "abort job of A from A: exit $rc: $err"
+grep -q "^sent: POST /api/experimental/job/jobx_sub_A/cancel" <<< "$out" || fail "abort job of A from A: no sent line: $out"
+grep -qx "/api/experimental/job/jobx_sub_A/cancel" "$work/posts" || fail "abort job of A from A: the server got no request"
+abortcmd "$A_W1" --job jobx_shell_A
+[ "$rc" = 0 ] || fail "abort shell job of A from an A worker: exit $rc: $err"
+# a job with an unknown session, a job with no session, an unknown job: refused when the env is set
+posts_clear
+for j in jobx_ghost jobx_nosess jobx_missing; do
+  abortcmd "$A_MAIN" --job "$j"
+  [ "$rc" = 1 ] || fail "abort job $j with the env set: exit $rc"
+  { [ "$(wc -l <<< "$err")" = 1 ] && grep -q "^swarm-abort: refusing: " <<< "$err"; } || fail "abort job $j: wrong line: $err"
+done
+[ ! -s "$work/posts" ] || fail "abort of an unknown job: the server got a request"
+# the job list fails while the env is set: refused (fail closed), one line, no stack trace
+for m in 500 404; do
+  echo "$m" > "$work/mode"
+  abortcmd "$A_MAIN" --job jobx_sub_A
+  [ "$rc" = 1 ] || fail "abort job, list $m, env set: exit $rc"
+  { [ "$(wc -l <<< "$err")" = 1 ] && grep -q "^swarm-abort: " <<< "$err"; } || fail "abort job, list $m, env set: wrong line: $err"
+  ! grep -Eq "Traceback|line [0-9]+:" <<< "$err" || fail "abort job, list $m, env set: stack trace: $err"
+done
+echo ok > "$work/mode"
+[ ! -s "$work/posts" ] || fail "abort job, failing list: the server got a request"
+# the env unset: the same jobs work as before
+abortcmd - --job jobx_shell_B
+[ "$rc" = 0 ] || fail "abort job of B with the env unset: exit $rc: $err"
+grep -qx "/api/experimental/job/jobx_shell_B/cancel" "$work/posts" || fail "abort job of B with the env unset: the server got no request"
+posts_clear
+abortcmd - --job jobx_ghost
+[ "$rc" = 0 ] || fail "abort of a job with an unknown session and the env unset: exit $rc: $err"
+grep -qx "/api/experimental/job/jobx_ghost/cancel" "$work/posts" || fail "abort of a job with an unknown session and the env unset: no request"
+
 echo "scope tests: ok"
 
 echo "bin api tests: ok"

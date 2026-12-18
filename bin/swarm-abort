@@ -5,10 +5,15 @@
 # Interrupting a session also stops its subagents (and the subagent-cascade
 # plugin cascades a user interrupt on the orchestrator to its workers).
 # Refuses the session in $OPENCODE_SESSION_ID and any agent "main" unless --force.
+# Scope: when $OPENCODE_SESSION_ID is set (you are an agent), the command acts only on your own
+# session tree: the main session (the root of your parent links) and all of its sub-sessions.
+# It refuses a session or a job outside that tree. There is no override, and --force does not
+# change this. If it cannot check the tree, it refuses. When $OPENCODE_SESSION_ID is not set
+# (a person at a terminal), there is no scope.
 set -euo pipefail
 
 usage() {
-  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-2}"
 }
 
@@ -30,6 +35,50 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$job" ] || [ -n "$sid" ] || usage
 
+refuse() { # message
+  echo "swarm-abort: refusing: $1" >&2
+  exit 1
+}
+
+# Scope. A session is in the caller's tree when it has the same root as the caller.
+caller="${OPENCODE_SESSION_ID:-}"
+caller_root=""
+
+root_of() { # sessionID: print the root session ID; fail when a session on the way cannot be read
+  local cur="$1" res up _
+  for _ in $(seq 1 64); do
+    res="$(opencode api GET "/api/session/${cur}" 2>/dev/null)" || return 1
+    up="$(printf '%s' "$res" | jq -er 'select(.data | type == "object" and (.id | type == "string")) | .data.parentID // ""')" || return 1
+    if [ -z "$up" ]; then
+      printf '%s\n' "$cur"
+      return 0
+    fi
+    cur="$up"
+  done
+  return 1
+}
+
+in_tree() { # sessionID: refuse (exit 1) unless the session is in the caller's tree. Does nothing without a caller.
+  [ -n "$caller" ] || return 0
+  if [ -z "$caller_root" ]; then
+    caller_root="$(root_of "$caller")" || refuse "cannot find this session ($caller, from OPENCODE_SESSION_ID) on the server, so I cannot check the session tree"
+  fi
+  local root
+  root="$(root_of "$1")" || refuse "cannot read session $1, so I cannot check that it is in this session tree"
+  [ "$root" = "$caller_root" ] || refuse "session $1 is not in this session tree"
+}
+
+job_in_tree() { # jobID: refuse unless the job record names sessions and all of them are in the caller's tree
+  [ -n "$caller" ] || return 0
+  local list sessions s
+  list="$(opencode api GET /api/experimental/job 2>/dev/null)" || refuse "cannot read the job list, so I cannot check that job $1 is in this session tree"
+  sessions="$(printf '%s' "$list" | jq -r --arg id "$1" '.data | if type == "array" then (map(select(type == "object" and .id == $id)) | first // empty | [.sessionID, .childSessionID] | map(select(type == "string" and length > 0)) | unique | .[]) else empty end' 2>/dev/null)" || refuse "cannot read the job list, so I cannot check that job $1 is in this session tree"
+  [ -n "$sessions" ] || refuse "job $1 is not in the job list or names no session, so I cannot check that it is in this session tree"
+  while IFS= read -r s; do
+    in_tree "$s"
+  done <<<"$sessions"
+}
+
 call() { # method path
   if [ "$dry" = 1 ]; then
     echo "dry-run: would $1 $2"
@@ -41,6 +90,7 @@ call() { # method path
 }
 
 if [ -n "$job" ]; then
+  job_in_tree "$job"
   if [ "$dry" = 1 ]; then
     call POST "/api/experimental/job/${job}/cancel"
     exit 0
@@ -56,6 +106,7 @@ if [ -n "$job" ]; then
   exit 0
 fi
 
+in_tree "$sid"
 if [ "$force" != 1 ]; then
   if [ "${OPENCODE_SESSION_ID:-}" = "$sid" ]; then
     echo "refusing: $sid is this session (OPENCODE_SESSION_ID); use --force" >&2
