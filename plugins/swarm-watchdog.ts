@@ -38,7 +38,9 @@
  * that is running, with elapsed > stall_min and no signal for more than stall_min, gets one
  * `WATCHDOG:` synthetic message to its root session and one to its direct parent (when that
  * is a different session). A warning goes out at most once per stall_min window
- * (bucket = floor(elapsed / stall_min)). The message id is `msg_wd_<child>_<run>_<seq>`: `run`
+ * (bucket = floor(elapsed / stall_min)). The message id is `msg_wd_<child>_<boot>_<run>_<seq>`:
+ * `boot` is a token made once per server process (the first plugin setup; a reload keeps it), so
+ * the counters that start again after a restart cannot repeat an id of the process before; `run`
  * counts the executions of the child (one session can run many times, for example an
  * orchestrator that keeps one session for its whole life), and `seq` counts the warnings of
  * that execution and never goes back. So every warning of a session has its own id, and core
@@ -125,12 +127,16 @@ export type State = {
   toolNames: Map<string, string>
   timer?: ReturnType<typeof setTimeout>
   gen: number
+  boot?: string // per-process token in the warning ids; made once, kept by a reload (the state is on globalThis)
 }
 
 // On globalThis, so a reloaded module instance shares it with the old one.
 const KEY = Symbol.for("opencode.plugin.swarm-watchdog.state")
 export const makeState = (): State => ({ sessions: new Map(), toolNames: new Map(), gen: 0 })
 const globalState = (): State => ((globalThis as any)[KEY] ??= makeState())
+
+/** The per-process token of the warning ids: made on first use (plugin setup), then stable. Short ASCII. */
+export const bootOf = (st: State): string => (st.boot ??= Date.now().toString(36))
 
 // ---- paths and config ---------------------------------------------------------------------
 
@@ -400,11 +406,12 @@ export const escapeXml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "
 const idPart = (id: string) => id.replace(/[^A-Za-z0-9]/g, "")
 
 /**
- * Message id for one warning: child, execution number and warning number of that execution. Unique for
- * the life of a session. `target` "root" is the copy for a root that is not the parent.
+ * Message id for one warning: child, process token, execution number and warning number of that execution.
+ * Unique for the life of a session, also across a server restart. `target` "root" is the copy for a root
+ * that is not the parent.
  */
-export const stallID = (childID: string, run: number, seq: number, target: "parent" | "root" = "parent") =>
-  `msg_wd_${idPart(childID)}_${run}_${seq}${target === "root" ? "_root" : ""}`
+export const stallID = (childID: string, boot: string, run: number, seq: number, target: "parent" | "root" = "parent") =>
+  `msg_wd_${idPart(childID)}_${idPart(boot)}_${run}_${seq}${target === "root" ? "_root" : ""}`
 
 export const stallText = (x: Stall, includeSnippets = true): string => {
   const c = x.child
@@ -534,8 +541,9 @@ export async function tick(
     const text = stallText(x, cfg.include_snippets)
     // The next warning number of this execution. It moves only when a warning went out, so a retry keeps the id.
     const seq = x.child.seq + 1
-    const targets = [{ to: x.parent, id: stallID(x.child.id, x.child.run, seq) }]
-    if (x.root.id !== x.parent.id) targets.push({ to: x.root, id: stallID(x.child.id, x.child.run, seq, "root") })
+    const boot = bootOf(st)
+    const targets = [{ to: x.parent, id: stallID(x.child.id, boot, x.child.run, seq) }]
+    if (x.root.id !== x.parent.id) targets.push({ to: x.root, id: stallID(x.child.id, boot, x.child.run, seq, "root") })
     const results = await Promise.all(
       targets.map(async (t) => {
         const ok = await withTimeout(
@@ -625,6 +633,7 @@ const SwarmWatchdogPlugin = {
     try {
       if (!ctx?.event?.subscribe || !ctx?.session?.get || !ctx?.session?.synthetic) return
       const st = globalState()
+      bootOf(st) // the process token: made at the first setup, kept by a reload
       const gen = ++st.gen
       if (st.timer) clearTimeout(st.timer)
       st.timer = undefined

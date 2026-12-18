@@ -43,6 +43,7 @@ const text = (sessionID: string, t: string, at: number) => ev("session.text.ende
 // main -> orch -> worker, with worker and orch running since T0.
 function tree() {
   const st = makeState()
+  st.boot = "b1" // a fixed process token, so the ids in the tests are known
   for (const e of [created("main", undefined, "main"), created("orch", "main", "orchestrator"), created("wrk", "orch", "general")]) applyEvent(st, e)
   for (const id of ["orch", "wrk"]) applyEvent(st, started(id, T0))
   return st
@@ -148,11 +149,12 @@ describe("swarm-watchdog stall detection", () => {
     const st = tree()
     expect(findStalls(st, cfg, T0 + 59 * MIN).every((s) => s.bucket === 1)).toBe(true)
     expect(findStalls(st, cfg, T0 + 61 * MIN).every((s) => s.bucket === 2)).toBe(true)
-    expect(stallID("ses_abc123", 1, 2)).toBe("msg_wd_sesabc123_1_2")
-    expect(stallID("ses_abc123", 1, 2)).toBe(stallID("ses_abc123", 1, 2))
-    expect(stallID("ses_abc123", 1, 2, "root")).toBe("msg_wd_sesabc123_1_2_root")
-    expect(stallID("ses_abc123", 1, 3)).not.toBe(stallID("ses_abc123", 1, 2))
-    expect(stallID("ses_abc123", 2, 1)).not.toBe(stallID("ses_abc123", 1, 1))
+    expect(stallID("ses_abc123", "b1", 1, 2)).toBe("msg_wd_sesabc123_b1_1_2")
+    expect(stallID("ses_abc123", "b1", 1, 2)).toBe(stallID("ses_abc123", "b1", 1, 2))
+    expect(stallID("ses_abc123", "b1", 1, 2, "root")).toBe("msg_wd_sesabc123_b1_1_2_root")
+    expect(stallID("ses_abc123", "b1", 1, 3)).not.toBe(stallID("ses_abc123", "b1", 1, 2))
+    expect(stallID("ses_abc123", "b1", 2, 1)).not.toBe(stallID("ses_abc123", "b1", 1, 1))
+    expect(stallID("ses_abc123", "b2", 1, 1)).not.toBe(stallID("ses_abc123", "b1", 1, 1))
   })
 
   test("a PROGRESS line resets the silence clock", () => {
@@ -276,9 +278,9 @@ describe("swarm-watchdog tick", () => {
     // wrk -> orch + main; orch -> main (parent is the root, one message)
     expect(r1.sent).toBe(3)
     expect(sent.map((m) => `${m.sessionID}:${m.id}`).sort()).toEqual([
-      "main:msg_wd_orch_1_1",
-      "main:msg_wd_wrk_1_1_root",
-      "orch:msg_wd_wrk_1_1",
+      "main:msg_wd_orch_b1_1_1",
+      "main:msg_wd_wrk_b1_1_1_root",
+      "orch:msg_wd_wrk_b1_1_1",
     ])
     for (const m of sent) {
       expect(m.delivery).toBe("steer")
@@ -289,7 +291,7 @@ describe("swarm-watchdog tick", () => {
     expect((await tick(ctx, st, { now: T0 + 40 * MIN, cfgPath: p.cfgPath, board: p.board })).sent).toBe(0)
     // Next window: one more each.
     expect((await tick(ctx, st, { now: T0 + 61 * MIN, cfgPath: p.cfgPath, board: p.board })).sent).toBe(3)
-    // A reloaded plugin with fresh state and the same clock repeats ids: core admits them once.
+    // A reloaded plugin in the same process (same token) with fresh counters and the same clock repeats ids: core admits them once.
     const again = tree()
     await tick(ctx, again, { now: T0 + 31 * MIN, cfgPath: p.cfgPath, board: p.board })
     expect(sent).toHaveLength(6)
@@ -331,14 +333,14 @@ describe("swarm-watchdog tick", () => {
     applyEvent(st, started("wrk", T0 + 50 * MIN)) // the same session runs again
     const r = await tick(ctx, st, { now: T0 + 81 * MIN, cfgPath: p.cfgPath, board: p.board })
     const ids = sent.filter((m) => m.sessionID === "orch").map((m) => m.id)
-    expect(ids).toEqual(["msg_wd_wrk_1_1", "msg_wd_wrk_2_1"])
+    expect(ids).toEqual(["msg_wd_wrk_b1_1_1", "msg_wd_wrk_b1_2_1"])
     expect(new Set(ids).size).toBe(2)
     expect(sent.filter((m) => m.metadata.watchdogChildID === "wrk" && m.sessionID === "main").map((m) => m.id)).toEqual([
-      "msg_wd_wrk_1_1_root",
-      "msg_wd_wrk_2_1_root",
+      "msg_wd_wrk_b1_1_1_root",
+      "msg_wd_wrk_b1_2_1_root",
     ])
     expect(r.sent).toBe(3) // wrk -> orch + main, orch (still in its first run, next window) -> main
-    expect(sent.filter((m) => m.metadata.watchdogChildID === "orch").map((m) => m.id)).toEqual(["msg_wd_orch_1_1", "msg_wd_orch_1_2"])
+    expect(sent.filter((m) => m.metadata.watchdogChildID === "orch").map((m) => m.id)).toEqual(["msg_wd_orch_b1_1_1", "msg_wd_orch_b1_1_2"])
     expect(st.sessions.get("wrk")!.warnings).toBe(1)
   })
 
@@ -356,7 +358,7 @@ describe("swarm-watchdog tick", () => {
     await tick(ctx, st, { now: T0 + 341 * MIN, cfgPath: p.cfgPath, board: p.board })
     expect(toOrch()).toHaveLength(7)
     const last = toOrch().at(-1)
-    expect(last.id).toBe("msg_wd_wrk_1_7") // the sequence of the run goes on: a new id
+    expect(last.id).toBe("msg_wd_wrk_b1_1_7") // the sequence of the run goes on: a new id
     expect(last.text).toContain("Warning 1 of 6.")
   })
 
@@ -483,6 +485,49 @@ describe("swarm-watchdog plugin", () => {
     } finally {
       clearTimeout((globalThis as any)[Symbol.for("opencode.plugin.swarm-watchdog.state")]?.timer)
       ;(globalThis as any)[Symbol.for("opencode.plugin.swarm-watchdog.state")].gen++ // stop the loops
+      delete process.env.SWARM_BOARD_PATH
+      delete process.env.OPENCODE_CONFIG_DIR
+    }
+  })
+})
+
+describe("swarm-watchdog process token", () => {
+  test("a reload keeps the token; a restart (a new process) gives new ids for the same child, run and seq", async () => {
+    const key = Symbol.for("opencode.plugin.swarm-watchdog.state")
+    const ctx = {
+      event: { subscribe: async function* () { await new Promise(() => {}) } },
+      session: { get: async () => ({}), synthetic: async () => {} },
+    }
+    const dir = tmp()
+    process.env.SWARM_BOARD_PATH = join(dir, "board.json")
+    process.env.OPENCODE_CONFIG_DIR = dir
+    const stop = () => {
+      const st = (globalThis as any)[key]
+      if (!st) return
+      clearTimeout(st.timer)
+      st.gen++ // stop the loops
+    }
+    const saved = (globalThis as any)[key]
+    try {
+      stop()
+      delete (globalThis as any)[key] // a fresh process
+      await SwarmWatchdog.setup(ctx)
+      const first = (globalThis as any)[key].boot
+      expect(first).toMatch(/^[a-z0-9]{1,16}$/)
+      await SwarmWatchdog.setup(ctx) // a reload in the same process
+      expect((globalThis as any)[key].boot).toBe(first)
+      stop()
+      delete (globalThis as any)[key] // the server restarts: a new process, new state
+      await new Promise((r) => setTimeout(r, 5)) // a later clock
+      await SwarmWatchdog.setup(ctx)
+      const second = (globalThis as any)[key].boot
+      expect(second).not.toBe(first)
+      expect(stallID("orch", second, 1, 1)).not.toBe(stallID("orch", first, 1, 1))
+      expect(stallID("orch", second, 1, 1, "root")).not.toBe(stallID("orch", first, 1, 1, "root"))
+    } finally {
+      stop()
+      if (saved) (globalThis as any)[key] = saved
+      else delete (globalThis as any)[key]
       delete process.env.SWARM_BOARD_PATH
       delete process.env.OPENCODE_CONFIG_DIR
     }
