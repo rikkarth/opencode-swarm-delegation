@@ -18,6 +18,7 @@ describe("AUTO-ANSWER rules in the prompts", () => {
       "permission grants",
       "anything irreversible",
       "anything about a person outside the team",
+      "infrastructure changes",
     ])
       expect(main).toContain(`\n  - ${item}\n`)
   })

@@ -179,8 +179,9 @@ describe("discuss first: critical older rules", () => {
 // The one-orchestrator change adds 122 words to main and 168 words to the orchestrator.
 // The abort rule (the orchestrator continues each open division) adds 25 more words to main: 147 in total.
 // Auto-answer tier 1 adds 4 words to main.
+// Auto-answer tier 1 hard-stop category adds 3 words to main.
 // The caps below add exactly that difference to the discuss-first caps.
-const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25 + 4
+const AUTOANSWER_WORDS_MAIN = 475 + 31 + 122 + 25 + 4 + 3
 const AUTOANSWER_WORDS_ORCH = 22 + 34 + 27 + 168
 
 describe("prompt size", () => {

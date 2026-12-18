@@ -203,6 +203,29 @@ export const HARD_STOP: [string, string][] = [
       String.raw`(?<!biblioteca )(?<!bibliotecas )(?<!c[o\u00f3]digo )(?<!aplica[c\u00e7][a\u00e3]o )(?<!app )(?<!sdk )(?<!api )(?<!classe )(?<!objeto )(?<!objecto )(?<!pacote )(?<!m[o\u00f3]dulo )(?<!vers[a\u00e3]o )(?<!certificado )(?<!lado do )(?<!lado de )\bclientes?\b(?![- ](?:http|api|sdk|rest|ssh|git|smtp|web|de (?:e-?mail|api|http|base)))`,
     ].join("|"),
   ],
+  [
+    "infrastructure changes",
+    [
+      String.raw`\b(?:migrat(?:e|es|ed|ing|ion|ions)|schema (?:changes?|updates?|migrations?)|alter table|alter(?:s|ed|ing)? (?:the |a )?schema)\b`,
+      String.raw`\bmigr(?:ar|a[c\u00e7][a\u00e3]o|a[c\u00e7][o\u00f5]es)\b|\balterar (?:a |o )?(?:tabela|esquema|schema)\b|\b(?:altera[c\u00e7][a\u00e3]o|altera[c\u00e7][o\u00f5]es|mudan[c\u00e7]as?) (?:de|do|da|ao|no|na) (?:esquema|schema|tabela|base de dados)\b`,
+      String.raw`\b(?:terraform|tofu|opentofu)\b.{0,20}\b(?:apply|destroy)\b`,
+      String.raw`\bkubectl\b.{0,20}\b(?:apply|delete)\b`,
+      String.raw`\b(?:restart(?:s|ed|ing)?|reboot(?:s|ed|ing)?|stop(?:s|ped|ping)?|shut(?:s|ting)? ?down|shutdown)\b.{0,30}\b(?:services?|daemons?|containers?|servers?|pods?|vms?|systemd)\b`,
+      String.raw`\bsystemctl\b.{0,20}\b(?:restart|stop|disable|mask|kill)\b|\bdocker(?:[- ]compose)? (?:stop|restart|down|kill)\b`,
+      String.raw`\b(?:reinici\w*|par(?:ar|e|ou|ado|ando)|desligar|encerrar)\b.{0,30}\b(?:servi[c\u00e7]os?|servidor(?:es)?|daemons?|contentor(?:es)?|cont[e\u00ea]iner(?:es)?|containers?|pods?|vms?)\b`,
+      String.raw`\b(?:pkill|killall|taskkill)\b|\bkill\b (?:-\w+|\d+|.{0,20}\b(?:process(?:es)?|pids?|signal|sig(?:term|kill|hup|int)|jobs?|daemon|tasks?|servers?|containers?|services?)\b)`,
+      String.raw`\b(?:matar|mate|termin(?:ar|e))\b.{0,20}\b(?:processos?|pids?|sinal)\b`,
+      String.raw`\bdns\b.{0,30}\b(?:records?|changes?|entr(?:y|ies)|zones?|updates?|settings?|cutover)\b|\b(?:cname|mx|txt|ns|srv|aaaa) records?\b|\bnameservers?\b`,
+      String.raw`\b(?:registos?|registros?|entradas?|zonas?|altera(?:r|[c\u00e7][a\u00e3]o|[c\u00e7][o\u00f5]es)|mud(?:ar|an[c\u00e7]as?)|configura[c\u00e7][a\u00e3]o)\b.{0,20}\bdns\b`,
+      String.raw`\b(?:ufw|iptables|nftables|firewalld)\b|\bfirewall\b.{0,20}\b(?:rules?|changes?|settings?|ports?|config\w*|regras?)\b|\b(?:regras?|altera(?:r|[c\u00e7][a\u00e3]o|[c\u00e7][o\u00f5]es))\b.{0,20}\bfirewall\b`,
+      String.raw`\bfilter-(?:branch|repo)\b`,
+      String.raw`\brebas\w*\b.{0,40}\b(?:pushed|shared|published|remote|origin|public|enviad[oa]s?|publicad[oa]s?|partilhad[oa]s?|compartilhad[oa]s?|remot[oa]s?)\b`,
+      String.raw`\bamend\w*\b.{0,40}\b(?:pushed|published|shared|enviad[oa]s?|publicad[oa]s?|partilhad[oa]s?)\b|\b(?:pushed|published|shared)\b.{0,40}\bamend\w*`,
+      String.raw`\brewrit\w* (?:(?:the|our|shared|git|commit|repo|repository|branch|published) )+histor(?:y|ies)\b|\breescrever\b.{0,30}\bhist[o\u00f3]ri(?:co|a)\b`,
+      String.raw`\bapprov\w*\b.{0,30}\b(?:prs?|pull requests?|merge requests?|reviews?)\b|\b(?:prs?|pull requests?|merge requests?)\b.{0,10}\bapprov\w*`,
+      String.raw`\baprov\w*\b.{0,30}\b(?:prs?|pull requests?|merge requests?|revis[a\u00e3]o|revis[o\u00f5]es|review)\b`,
+    ].join("|"),
+  ],
 ]
 const HARD_STOP_RE: [string, RegExp][] = HARD_STOP.map(([name, src]) => [name, new RegExp(src, "i")])
 
