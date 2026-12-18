@@ -54,6 +54,8 @@ type State = {
   delivered: Map<string, Set<string>>
   // sessionID -> tail of the delivery chain, so two hook runs never check-then-send at once.
   locks: Map<string, Promise<unknown>>
+  // True after the plugin warned that the host has no experimental.idle hook. One warning for each process.
+  warned?: boolean
 }
 // On globalThis, so a reloaded module instance shares it with the old one.
 const KEY = Symbol.for("opencode.plugin.orchestrator-quiet.state")
@@ -161,46 +163,63 @@ async function deliver(ctx: any, sessionID: string, parentID: string) {
   }
 }
 
+// The hook is experimental, and OpenCode does not check hook names: a host that dropped or renamed it
+// accepts the call and never runs the function. Setup can only see a host with no `session.hook` at all,
+// or one that refuses the name. A silent rename shows only in live case 02 (see "After an OpenCode upgrade").
+function warnNoHook(why: string) {
+  if (state.warned) return
+  state.warned = true
+  console.warn(`[${SOURCE}] ${why}. ACTION relay while workers run is off: the orchestrator can go idle while workers run, and main gets progress-only text.`)
+}
+
+// The hook function. It runs just before the session would go idle.
+const idleHook = (ctx: any) => async (e: any) => {
+  const sessionID = e?.sessionID
+  const workers: string[] = (e?.background ?? [])
+    .filter((b: any) => b?.kind === "subagent" && b.sessionID === sessionID && b.childSessionID)
+    .map((b: any) => b.childSessionID)
+  if (!sessionID) return
+  // No workers left: the session goes idle and its normal report carries any ACTION.
+  // Drop its fast-path set so the global map does not grow for ever. Dedupe stays correct:
+  // MAIN's transcript and the deterministic message id are the record, not this set.
+  if (workers.length === 0) {
+    state.delivered.delete(sessionID)
+    return
+  }
+  const session = await ctx.session.get({ sessionID }).catch(() => undefined)
+  if (!AGENTS.has(session?.agent)) return
+
+  // A new ACTION goes to the parent now, as its own background-result. Releasing the session
+  // to go idle is not enough: a worker report landing in the same instant keeps it busy.
+  if (session?.parentID) await withLock(sessionID, () => deliver(ctx, sessionID, session.parentID))
+  // First finished worker wins; the hook runs again on the next turn end for the rest.
+  // Capped: a worker that never settles must not hold the session for ever.
+  const limit = maxWaitMs()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = Symbol("timeout")
+  const first = await Promise.race([
+    ...workers.map((id) => ctx.session.wait({ sessionID: id }).catch(() => undefined)),
+    new Promise((resolve) => (timer = setTimeout(() => resolve(timedOut), limit))),
+  ])
+  clearTimeout(timer)
+  if (first === timedOut) {
+    console.warn(
+      `[${SOURCE}] session ${sessionID}: no worker finished in ${Math.round(limit / 60_000)} min. The plugin lets the session go idle. ` +
+        `For longer workers, increase "quiet_max_wait_minutes" in models.json.`,
+    )
+  }
+}
+
 const OrchestratorQuietPlugin = {
   id: SOURCE,
 
   async setup(ctx: any) {
-    await ctx?.session?.hook?.("experimental.idle", async (e: any) => {
-      const sessionID = e?.sessionID
-      const workers: string[] = (e?.background ?? [])
-        .filter((b: any) => b?.kind === "subagent" && b.sessionID === sessionID && b.childSessionID)
-        .map((b: any) => b.childSessionID)
-      if (!sessionID) return
-      // No workers left: the session goes idle and its normal report carries any ACTION.
-      // Drop its fast-path set so the global map does not grow for ever. Dedupe stays correct:
-      // MAIN's transcript and the deterministic message id are the record, not this set.
-      if (workers.length === 0) {
-        state.delivered.delete(sessionID)
-        return
-      }
-      const session = await ctx.session.get({ sessionID }).catch(() => undefined)
-      if (!AGENTS.has(session?.agent)) return
-
-      // A new ACTION goes to the parent now, as its own background-result. Releasing the session
-      // to go idle is not enough: a worker report landing in the same instant keeps it busy.
-      if (session?.parentID) await withLock(sessionID, () => deliver(ctx, sessionID, session.parentID))
-      // First finished worker wins; the hook runs again on the next turn end for the rest.
-      // Capped: a worker that never settles must not hold the session for ever.
-      const limit = maxWaitMs()
-      let timer: ReturnType<typeof setTimeout> | undefined
-      const timedOut = Symbol("timeout")
-      const first = await Promise.race([
-        ...workers.map((id) => ctx.session.wait({ sessionID: id }).catch(() => undefined)),
-        new Promise((resolve) => (timer = setTimeout(() => resolve(timedOut), limit))),
-      ])
-      clearTimeout(timer)
-      if (first === timedOut) {
-        console.warn(
-          `[${SOURCE}] session ${sessionID}: no worker finished in ${Math.round(limit / 60_000)} min. The plugin lets the session go idle. ` +
-            `For longer workers, increase "quiet_max_wait_minutes" in models.json.`,
-        )
-      }
-    })
+    if (typeof ctx?.session?.hook !== "function") return warnNoHook("the host has no session hook")
+    try {
+      await ctx.session.hook("experimental.idle", idleHook(ctx))
+    } catch (e) {
+      warnNoHook(`the host refused the experimental.idle hook (${(e as Error).message})`)
+    }
   },
 }
 

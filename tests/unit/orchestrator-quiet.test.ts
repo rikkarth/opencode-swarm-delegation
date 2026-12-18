@@ -217,3 +217,46 @@ describe("orchestrator-quiet: delivered map", () => {
     expect(fake.sent).toHaveLength(1)
   })
 })
+
+describe("orchestrator-quiet: host without the experimental.idle hook", () => {
+  const withWarnings = async (fn: (warnings: string[]) => Promise<void>) => {
+    const warnings: string[] = []
+    const original = console.warn
+    console.warn = (...a: any[]) => void warnings.push(a.join(" "))
+    try {
+      await fn(warnings)
+    } finally {
+      console.warn = original
+    }
+  }
+
+  test("no session hook: one warning for each process, not one for each setup", async () => {
+    await withWarnings(async (warnings) => {
+      const plugin = await load("nohook-a")
+      await plugin.setup({ session: {} })
+      await (await load("nohook-b")).setup({ session: {} }) // a reload in the same process
+      await plugin.setup({})
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain("[orchestrator-quiet]")
+      expect(warnings[0]).toContain("ACTION relay while workers run is off")
+    })
+  })
+
+  test("a host that refuses the hook name: one warning", async () => {
+    await withWarnings(async (warnings) => {
+      const ctx = { session: { hook: async () => Promise.reject(new Error("unknown hook")) } }
+      await (await load("refuse")).setup(ctx)
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain("unknown hook")
+    })
+  })
+
+  test("the hook exists: no warning", async () => {
+    await withWarnings(async (warnings) => {
+      const fake = fakeQuietCtx({ assistantTexts: [] })
+      await (await load("hookok")).setup(fake.ctx)
+      expect(fake.hooks["experimental.idle"]).toBeFunction()
+      expect(warnings).toHaveLength(0)
+    })
+  })
+})
