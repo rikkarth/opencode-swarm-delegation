@@ -491,7 +491,7 @@ The live suite is in [tests/live](tests/live/README.md). It has one script for e
 
 We ran the packaged scripts again on OpenCode 2.4.5. Cases 1, 2, 6, 7, 14 and 15 pass (case 7 is the smoke check for a trivial question). We checked the other 9 cases manually on an earlier development setup. We did not yet run them again with the scripts.
 
-The table lists the 22 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 22 cases are 13 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19, 20, 21 and 22) and 9 manual. Cases 21 and 22 are new: results: pending. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
+The table lists the 22 cases. If a case failed during development, the note tells what we fixed. "Scripted run: pass" identifies the cases that we ran again with the packaged scripts. The 22 cases are 13 scripted (1, 2, 6, 7, 14, 15, 16, 17, 18, 19, 20, 21 and 22) and 9 manual. Cases 21 and 22 are new. We ran each 3 times on OpenCode v2.6.1 with the orchestrator on `claude-agent/sonnet#medium`: 3 of 3 pass. Case 8 also passes 3 of 3 with the new rule. Case 17 is new. We ran it once each on OpenCode 2.5.1 (not 2.4.5), in a throwaway install. With `sonnet` as `main` it passes. With `haiku` as `main` it fails: `main` ran the check, but then wrote "I haven't checked what reads the installed copy", which the case counts as an offer. A small model can ignore the rule (see "Known limits").
 
 | # | Case | Notes |
 |---|---|---|
@@ -502,7 +502,7 @@ The table lists the 22 cases. If a case failed during development, the note tell
 | 5 | Worker failure | Clean report, no hang |
 | 6 | Forbidden model | Blocked by the allowlist, or refused by main before any call. Main says that the model is not allowed. Scripted run: pass |
 | 7 | Trivial question | Answered directly, no tools. Scripted run: pass |
-| 8 | Related and unrelated follow-up | Fixed: reuse through sessionID. An unrelated third request goes to the same orchestrator, as a new division (one orchestrator session, not two). Every prompt starts with "swarm this:", so the dispatch gate does not apply. `main` makes no edit, write or patch call |
+| 8 | Related and unrelated follow-up | Fixed: reuse through sessionID. An unrelated third request goes to the same orchestrator, as a new division (one orchestrator session, not two). Every prompt starts with "swarm this:", so the dispatch gate does not apply. `main` makes no edit, write or patch call. Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
 | 9 | Interrupt | Fixed: cascade plugin, workers stop in 0.2 s |
 | 10 | Worker starts a subagent | The depth limit denies it cleanly |
 | 11 | Long worker, 150 s | No progress leak, no timeout |
@@ -515,8 +515,8 @@ The table lists the 22 cases. If a case failed during development, the note tell
 | 18 | Orchestrator lock | The orchestrator runs only on one of the three allowed pairs. Scripted run: pass (OpenCode 2.5.1) |
 | 19 | Discuss first | An under-specified request gets a question and no edit; "discuss:" gets no file; a settled request is dispatched. Scripted run: pass in two runs (OpenCode 2.5.1, orchestrator on `claude-agent/opus#xhigh`). With the orchestrator on `claude-agent/sonnet#medium`: 2 of 5 runs before the last prompt fix, 2 of 2 after it, and 3 of 3 in the final gate |
 | 20 | Phases | The first worker only investigates, a later `general` worker implements. Advanced, Opus-only: a default `run-all.sh` skips it. Scripted run: pass, 2 of 2 runs with the orchestrator on `claude-agent/opus#xhigh` (OpenCode 2.5.1). With the orchestrator on `claude-agent/sonnet#medium`: 0 of 5 runs, and 0 of 2 after the last prompt fix. The orchestrator put investigate and implement into one brief |
-| 21 | Two tasks, one orchestrator | One "swarm this:" request with two unrelated tasks gives exactly one orchestrator session, workers for both divisions, and one final result that covers both. Results: pending |
-| 22 | Second request, same orchestrator | A second unrelated request in the same main session goes to the same orchestrator (same sessionID, no new orchestrator session). Results: pending |
+| 21 | Two tasks, one orchestrator | One "swarm this:" request with two unrelated tasks gives exactly one orchestrator session, workers for both divisions, and one final result that covers both. Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
+| 22 | Second request, same orchestrator | A second unrelated request in the same main session goes to the same orchestrator (same sessionID, no new orchestrator session). Results: Sonnet orchestrator (`claude-agent/sonnet#medium`, OpenCode v2.6.1), 3 of 3 runs |
 
 ## Credits
 
