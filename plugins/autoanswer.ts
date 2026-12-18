@@ -744,15 +744,11 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   const action = found?.action ?? ""
   const key = found ? actionKey(found.childID, found.action) : ""
   const base = { mode: cfg.mode, rule: marker.rule, action, answer: marker.answer, key, sess: sessHash(hasTarget ? target : undefined) }
-  // `reason` goes to the log, `why` to the error message (default: the reason).
-  const refuse = (reason: string, why = reason): never => {
+  // The one refusal path. `reason` goes to the log, `why` to the error message (default: the reason).
+  // A refusal of a rule limit (`limit` true) also names the reason code in the error message.
+  const refuse = (reason: string, why = reason, limit = false): never => {
     appendLog(logRecord({ ...base, sent: false, reason }), paths.log)
-    throw new Error(`[${SOURCE}] ${why} Do not answer for the user. Show the ACTION to the user as usual.`)
-  }
-  // A refusal of a rule limit: the log gets the short reason code, the error gets the words.
-  const refuseAs = (code: string, why: string): never => {
-    appendLog(logRecord({ ...base, sent: false, reason: code }), paths.log)
-    throw new Error(`[${SOURCE}] ${why} (${code}) Do not answer for the user. Show the ACTION to the user as usual.`)
+    throw new Error(`[${SOURCE}] ${why}${limit ? ` (${reason})` : ""} Do not answer for the user. Show the ACTION to the user as usual.`)
   }
   if (cfg.mode !== "auto") refuse(`Auto-answer is not on: the mode is "${cfg.mode}".`)
   if (typeof target !== "string" || !target) refuse("The call has no sessionID. An auto-answer goes to the session that asked.")
@@ -768,17 +764,17 @@ export async function onSubagentCall(ctx: any, e: any, paths = { cfg: configPath
   const open = openActions(messages, target, paths.log)
   if (open.length > 1) refuse("There is more than one open ACTION from that session.")
   if (open.length === 0 || open[0].key !== key) refuse("There is no open ACTION from that session.")
-  if (!mustMatch(rule!, action)) refuseAs("must_match", `The ACTION does not match the "must_match" text of rule "${rule!.id}".`)
+  if (!mustMatch(rule!, action)) refuse("must_match", `The ACTION does not match the "must_match" text of rule "${rule!.id}".`, true)
   if (rule!.scope) {
     // Fail closed: if the plugin cannot read the directory of main, the rule does not apply.
     const dir = await sessionDir(ctx, e.sessionID)
-    if (!dir) refuseAs("scope unknown", `The plugin cannot read the directory of this session, so rule "${rule!.id}" (with "scope") does not apply.`)
-    if (!inScope(dir!, rule!.scope)) refuseAs("scope", `The directory of this session is not in the "scope" of rule "${rule!.id}".`)
+    if (!dir) refuse("scope unknown", `The plugin cannot read the directory of this session, so rule "${rule!.id}" (with "scope") does not apply.`, true)
+    if (!inScope(dir!, rule!.scope)) refuse("scope", `The directory of this session is not in the "scope" of rule "${rule!.id}".`, true)
   }
   const used = sentCounts(base.sess, rule!.id, paths.log)
-  if (rule!.max_uses !== undefined && used.rule >= rule!.max_uses) refuseAs("max_uses", `Rule "${rule!.id}" has its maximum number of auto-answers (${rule!.max_uses}).`)
+  if (rule!.max_uses !== undefined && used.rule >= rule!.max_uses) refuse("max_uses", `Rule "${rule!.id}" has its maximum number of auto-answers (${rule!.max_uses}).`, true)
   const cap = cfg.max_per_session ?? DEFAULT_MAX_PER_SESSION
-  if (used.sess >= cap) refuseAs("cap reached", `The session that asked has the maximum number of auto-answers (${cap}).`)
+  if (used.sess >= cap) refuse("cap reached", `The session that asked has the maximum number of auto-answers (${cap}).`, true)
   appendLog(logRecord({ ...base, answer: rule!.answer, sent: true }), paths.log)
 }
 
